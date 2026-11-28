@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Buzzle · Поверхность напитка</title>
+<link rel="stylesheet" href="style.css">
+<script src="liquid.js" defer></script>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Какао-сорт</h1>
+    <p>Как выглядит поверхность напитка</p>
+  </header>
+  <div class="comparison">
+    <section>
+      <h2>Плоские полосы</h2>
+      <div class="mat"><canvas id="flat" aria-label="Кружка с плоскими слоями"></canvas></div>
+    </section>
+    <section>
+      <h2>С видимой поверхностью</h2>
+      <div class="mat"><canvas id="surface" aria-label="Кружка с объёмной поверхностью жидкости"></canvas></div>
+    </section>
+    <section>
+      <h2>При наклоне</h2>
+      <div class="mat"><canvas id="tilt" aria-label="Наклонная кружка с горизонтальным уровнем жидкости"></canvas></div>
+    </section>
+  </div>
+  <div class="controls">
+    <label for="angle">Наклон кружки</label>
+    <input id="angle" type="range" min="-30" max="30" value="24">
+    <output id="angle-value" for="angle">24°</output>
+  </div>
+  <section class="scale">
+    <div>
+      <h2>В игровом размере</h2>
+      <p>Кружки по 90 px</p>
+    </div>
+    <div class="miniatures">
+      <figure><canvas id="small-flat" aria-label="Плоские полосы в игровом размере"></canvas><figcaption>Полосы</figcaption></figure>
+      <figure><canvas id="small-surface" aria-label="Видимая поверхность в игровом размере"></canvas><figcaption>Поверхность</figcaption></figure>
+      <figure><canvas id="small-tilt" aria-label="Наклон в игровом размере"></canvas><figcaption>Наклон</figcaption></figure>
+    </div>
+  </section>
+</main>
+</body>
+</html>

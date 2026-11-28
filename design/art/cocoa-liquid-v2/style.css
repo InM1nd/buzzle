@@ -1,0 +1,68 @@
+@font-face {
+  font-family: Nunito;
+  src: url(../../../assets/fonts/Nunito-ExtraBold.ttf);
+  font-weight: 800;
+  font-display: swap;
+}
+* { box-sizing: border-box; }
+:root { color-scheme: light; }
+body {
+  margin: 0;
+  font: 800 16px/1.4 Nunito, system-ui, sans-serif;
+  color: #432a22;
+  background: #f8f0e3;
+}
+main { width: min(1120px, calc(100% - 40px)); margin: 0 auto; padding: 30px 0 26px; }
+h1, h2, p, figure { margin: 0; }
+header { margin-bottom: 23px; }
+h1 { font-size: clamp(31px, 5vw, 40px); line-height: 1.15; }
+header p { color: #806455; margin-top: 6px; font-size: 19px; }
+.comparison { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.comparison section { padding: 12px; border: 1px solid #eaddca; border-radius: 20px; background: #fff9ee; }
+h2 { font-size: 20px; line-height: 1.25; }
+.comparison h2 { padding: 3px 5px 11px; }
+.mat {
+  min-height: 268px;
+  display: grid;
+  align-items: center;
+  justify-items: center;
+  background: radial-gradient(ellipse at 38% 28%, #444e6e, #233047 75%);
+  border-radius: 13px;
+}
+canvas { display: block; width: min(100%, 272px); aspect-ratio: 1; }
+.controls {
+  display: grid;
+  grid-template-columns: max-content minmax(100px, 1fr) 42px;
+  gap: 16px;
+  align-items: center;
+  margin: 12px 0 16px;
+  padding: 4px 15px;
+  min-height: 52px;
+  background: #efe2ce;
+  border-radius: 13px;
+}
+input { width: 100%; min-height: 44px; margin: 0; accent-color: #965221; }
+input:focus-visible { outline: 2px solid #8c4b28; outline-offset: 2px; }
+output { text-align: right; font-variant-numeric: tabular-nums; }
+.scale { display: flex; gap: 18px; align-items: center; justify-content: space-between; }
+.scale p { color: #806455; margin-top: 3px; }
+.miniatures {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+  padding: 7px 20px 8px;
+  border-radius: 14px;
+  color: #fff3e5;
+  background: #29364e;
+}
+figure { display: grid; justify-items: center; }
+figure canvas { width: min(100%, 106px); }
+figcaption { font-size: 13px; }
+@media(max-width: 710px) {
+  main { width: min(480px, calc(100% - 24px)); padding-top: 19px; }
+  .comparison { grid-template-columns: 1fr; }
+  .comparison h2 { font-size: 18px; }
+  .controls { gap: 10px; padding-inline: 11px; font-size: 14px; }
+  .scale { flex-direction: column; align-items: stretch; }
+  .miniatures { justify-content: center; gap: 5px; padding-inline: 6px; }
+}

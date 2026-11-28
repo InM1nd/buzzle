@@ -276,16 +276,34 @@ function Scene({ w, h, r, run, closed, locked, reduced, onDone }: {
 
   const cw = closed ? 125 : Math.min(w * 0.72, 224), chH = cw * 0.866, top = closed ? 16 : 10;
   const dw = cw * 0.84, dh = chH * 0.86, rw = cw * 0.72, rh = chH * 0.75;
-  const chamber = (extra?: React.ReactNode, door?: object, frame?: object, shade?: Animated.AnimatedInterpolation<number>) => (
-    <Animated.View pointerEvents="none" style={[{ position: "absolute", top, left: (w - cw) / 2, width: cw, height: chH }, frame]}>
-      <Image source={ADV.frame} style={{ position: "absolute", left: 0, top: 0, width: cw, height: (cw * 390) / 460 }} resizeMode="contain" />
-      <View style={{ position: "absolute", left: cw * 0.14, top: chH * 0.13 }}><Recess w={rw} h={rh} /></View>
-      {extra}
-      <Animated.View style={[{ position: "absolute", left: cw * 0.08, top: chH * 0.07, width: dw, height: dh, transformOrigin: "7% 46%" }, door]}>
+  // the door is a slab: tinted copies behind its face slide out sideways as it turns (sin of the angle), so its edge shows
+  const SLAB = 9, thick = dw * 0.085;
+  const EDGE = ["#E2A43A", "#D6962F", "#C98828", "#BB7A22", "#AC6C1E", "#9C5E1A", "#8C5217", "#7C4614", "#6C3B11"];
+  const door = (deg?: (t: number) => number, shade?: Animated.AnimatedInterpolation<number>) => {
+    const box = { position: "absolute" as const, left: cw * 0.08, top: chH * 0.07, width: dw, height: dh };
+    const rot = deg ? [{ perspective: 650 }, { rotateY: track(k, deg, "deg") }] : [];
+    const layer = (i: number) => (
+      <Animated.View key={i} style={[box, { transform: [{ translateX: track(k, (t) => (thick * (SLAB - i)) / SLAB * Math.sin((-deg!(t) * Math.PI) / 180)) }] }]}>
+        <Animated.View style={{ width: dw, height: dh, transformOrigin: "7% 46%", transform: rot }}>
+          <Image source={ADV.hatch} resizeMode="stretch" style={{ width: dw, height: dh, tintColor: EDGE[SLAB - 1 - i] }} />
+        </Animated.View>
+      </Animated.View>
+    );
+    return (<>
+      {deg ? Array.from({ length: SLAB }, (_, i) => layer(i)) : null}
+      <Animated.View style={[box, { transformOrigin: "7% 46%", transform: rot }]}>
         <Image source={ADV.hatch} style={{ width: dw, height: dh }} resizeMode="stretch" />
         {shade ? <Animated.Image source={ADV.hatch} resizeMode="stretch" style={{ position: "absolute", left: 0, top: 0, width: dw, height: dh, tintColor: "#2A120A", opacity: shade }} /> : null}
         {locked ? <Lock z={21} /> : null}
       </Animated.View>
+    </>);
+  };
+  const chamber = (extra?: React.ReactNode, deg?: (t: number) => number, frame?: object, shade?: Animated.AnimatedInterpolation<number>) => (
+    <Animated.View pointerEvents="none" style={[{ position: "absolute", top, left: (w - cw) / 2, width: cw, height: chH }, frame]}>
+      <Image source={ADV.frame} style={{ position: "absolute", left: 0, top: 0, width: cw, height: (cw * 390) / 460 }} resizeMode="contain" />
+      <View style={{ position: "absolute", left: cw * 0.14, top: chH * 0.13 }}><Recess w={rw} h={rh} /></View>
+      {extra}
+      {door(deg, shade)}
     </Animated.View>
   );
   if (closed) return <View style={{ height: h, width: w }}>{chamber()}</View>;
@@ -319,9 +337,7 @@ function Scene({ w, h, r, run, closed, locked, reduced, onDone }: {
           position: "absolute", left: cw * 0.1, top: chH * 0.05, width: cw * 0.8, height: cw * 0.8,
           opacity: track(k, (t) => (t < 380 ? 0.5 * Math.sin(Math.PI * prog(t, 0, 380)) + 0.2 * prog(t, 0, 380) : 0.2 + 0.8 * eOut(prog(t, 380, 800)))),
         }} />,
-        {
-          transform: [{ perspective: 900 }, { rotateY: track(k, doorDeg, "deg") }],
-        },
+        doorDeg,
         {
           opacity: track(k, (t) => 1 - 0.55 * recede(t)),
           transform: [{ scale: track(k, (t) => 1 - 0.08 * recede(t)) }],

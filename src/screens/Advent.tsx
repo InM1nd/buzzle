@@ -19,6 +19,7 @@ import { C, F, isNight, K, shadow, themed } from "../ui/theme";
 import { useReduceMotion } from "../ui/EventCine";
 import { addBackListener } from "../platform/back";
 import { useInsets } from "../platform/insets";
+import { hLight, hSuccess } from "../ui/haptics";
 
 const BULBS = ["#E8463C", "#F5B82E", "#3FA65B", "#3D8BE0"];
 
@@ -119,6 +120,8 @@ const ADV = {
   bgDay: require("../../assets/art/winter/advent/hive_day.webp"),
   bgNight: require("../../assets/art/winter/advent/hive_night.webp"),
   star: require("../../assets/art/winter/advent/star.webp"),
+  glow: require("../../assets/art/winter/advent/glow.webp"),
+  rays: require("../../assets/art/winter/advent/rays.webp"),
 };
 const HATCH_AR = 349 / 400;
 const INK = "#4A2C12", MUTED = "#785F49";
@@ -203,81 +206,180 @@ function DayTile({ n, st, cell, wide, onPress }: { n: number; st: AdventState; c
   );
 }
 
-/** the window opening: the door swings open, the box arrives, its lid lifts and the gift rises (CSS timeline of the mockup) */
-const T_END = 1700, T_SHOWN = 1590;
-function seg(k: Animated.Value, t0: number, t1: number, a: number, b: number, ease: (x: number) => number = (x) => x, unit = "") {
+/**
+ * The window opening, one clock (ms) and every layer a pure function of it, sampled for the native driver:
+ * the door peeks (light leaks out), swings open with a little overshoot; the box flies out of the window to the front
+ * while the frame steps back into the dark; the box shakes, squashes, the lid pops off in a flash and the gift jumps
+ * out over slowly turning rays. A tap skips to the end.
+ */
+const T_END = 2400, T_POP = 1720, T_STEP = 20;
+const clamp01 = (x: number) => Math.max(0, Math.min(1, x));
+const prog = (t: number, a: number, b: number) => clamp01((t - a) / (b - a));
+const eOut = (x: number) => 1 - (1 - x) ** 3;
+const eInOut = (x: number) => (x < 0.5 ? 4 * x ** 3 : 1 - (-2 * x + 2) ** 3 / 2);
+const back = (x: number, k = 1.7) => 1 + (k + 1) * (x - 1) ** 3 + k * (x - 1) ** 2;
+function track(clock: Animated.Value, f: (t: number) => number, unit = "") {
   const inputRange: number[] = [], out: number[] = [];
-  for (let i = 0; i <= 10; i++) { inputRange.push(t0 + ((t1 - t0) * i) / 10); out.push(a + (b - a) * ease(i / 10)); }
-  return k.interpolate({ inputRange, outputRange: unit ? out.map((v) => `${v}${unit}`) : out, extrapolate: "clamp" });
+  for (let t = 0; t <= T_END; t += T_STEP) { inputRange.push(t); out.push(Math.round(f(t) * 1000) / 1000); }
+  return clock.interpolate({ inputRange, outputRange: unit ? out.map((v) => `${v}${unit}`) : out, extrapolate: "clamp" });
 }
-const EASE_DOOR = Easing.bezier(0.22, 0.7, 0.24, 1), EASE_LID = Easing.bezier(0.18, 0.67, 0.26, 1), EASE_OUT = Easing.bezier(0, 0, 0.58, 1);
 
-function Scene({ w, h, r, run, closed, locked, reduced }: { w: number; h: number; r: Reward; run: number; closed?: boolean; locked?: boolean; reduced: boolean }) {
-  const k = useRef(new Animated.Value(closed ? 0 : reduced ? T_END : 0)).current;
+/** the hollow behind the door: a flat-top hexagon from a bar and two squashed diamonds (no clip-path in RN) */
+function Recess({ w, h }: { w: number; h: number }) {
+  const side = h / Math.SQRT2, kx = (0.48 * w) / h, c = "#4A2214";
+  const diamond = (cx: number) => (
+    <View style={{ position: "absolute", left: cx - side / 2, top: (h - side) / 2, width: side, height: side, backgroundColor: c, transform: [{ scaleX: kx }, { rotate: "45deg" }] }} />
+  );
+  return (
+    <View pointerEvents="none" style={{ width: w, height: h }}>
+      <View style={{ position: "absolute", left: w * 0.24, width: w * 0.52, top: 0, height: h, backgroundColor: c }} />
+      {diamond(w * 0.24)}
+      {diamond(w * 0.76)}
+    </View>
+  );
+}
+
+function Scene({ w, h, r, run, closed, locked, reduced, onDone }: {
+  w: number; h: number; r: Reward; run: number; closed?: boolean; locked?: boolean; reduced: boolean; onDone?: () => void;
+}) {
+  const k = useRef(new Animated.Value(closed || reduced ? T_END : 0)).current;
+  const spin = useRef(new Animated.Value(0)).current, bob = useRef(new Animated.Value(0)).current;
+  const timers = useRef<ReturnType<typeof setTimeout>[]>([]);
+  const finished = useRef(false);
+  const doneRef = useRef(onDone);
+  doneRef.current = onDone;
+  const finish = () => {
+    if (finished.current) return;
+    finished.current = true;
+    timers.current.forEach(clearTimeout);
+    doneRef.current?.();
+  };
   useEffect(() => {
     if (closed) return;
-    k.setValue(reduced ? T_END : 0);
-    if (reduced) return;
+    finished.current = false;
+    if (reduced) { k.setValue(T_END); finish(); return; }
+    k.setValue(0);
     const a = Animated.timing(k, { toValue: T_END, duration: T_END, easing: Easing.linear, useNativeDriver: true });
-    a.start();
-    return () => a.stop();
-  }, [run, reduced, closed, k]);
-  const cw = closed ? 125 : Math.min(w * 0.72, 224), chH = cw * 0.866, top = closed ? 16 : 22;
-  const dw = cw * 0.84, dh = chH * 0.86;
-  // the hollow behind the door: a flat-top hexagon from a bar and two squashed diamonds (no clip-path in RN)
-  const rw = cw * 0.72, rh = chH * 0.75, side = rh / Math.SQRT2, kx = (0.48 * rw) / rh;
-  const diamond = (cx: number) => (
-    <View style={{ position: "absolute", left: cx - side / 2, top: (rh - side) / 2, width: side, height: side, backgroundColor: "#6E3419", transform: [{ scaleX: kx }, { rotate: "45deg" }] }} />
+    a.start(({ finished: f }) => { if (f) finish(); });
+    timers.current = [setTimeout(hLight, 380), setTimeout(hSuccess, T_POP)];
+    const loops = [
+      Animated.loop(Animated.timing(spin, { toValue: 1, duration: 16000, easing: Easing.linear, useNativeDriver: true })),
+      Animated.loop(Animated.sequence([
+        Animated.timing(bob, { toValue: 1, duration: 900, easing: Easing.inOut(Easing.sin), useNativeDriver: true }),
+        Animated.timing(bob, { toValue: 0, duration: 900, easing: Easing.inOut(Easing.sin), useNativeDriver: true }),
+      ])),
+    ];
+    loops.forEach((l) => l.start());
+    return () => { a.stop(); loops.forEach((l) => l.stop()); timers.current.forEach(clearTimeout); };
+  }, [run, reduced, closed]); // eslint-disable-line react-hooks/exhaustive-deps
+  const skip = () => { if (finished.current) return; k.stopAnimation(); k.setValue(T_END); finish(); };
+
+  const cw = closed ? 125 : Math.min(w * 0.72, 224), chH = cw * 0.866, top = closed ? 16 : 10;
+  const dw = cw * 0.84, dh = chH * 0.86, rw = cw * 0.72, rh = chH * 0.75;
+  const chamber = (extra?: React.ReactNode, door?: object, frame?: object, shade?: Animated.AnimatedInterpolation<number>) => (
+    <Animated.View pointerEvents="none" style={[{ position: "absolute", top, left: (w - cw) / 2, width: cw, height: chH }, frame]}>
+      <Image source={ADV.frame} style={{ position: "absolute", left: 0, top: 0, width: cw, height: (cw * 390) / 460 }} resizeMode="contain" />
+      <View style={{ position: "absolute", left: cw * 0.14, top: chH * 0.13 }}><Recess w={rw} h={rh} /></View>
+      {extra}
+      <Animated.View style={[{ position: "absolute", left: cw * 0.08, top: chH * 0.07, width: dw, height: dh, transformOrigin: "7% 46%" }, door]}>
+        <Image source={ADV.hatch} style={{ width: dw, height: dh }} resizeMode="stretch" />
+        {shade ? <Animated.Image source={ADV.hatch} resizeMode="stretch" style={{ position: "absolute", left: 0, top: 0, width: dw, height: dh, tintColor: "#2A120A", opacity: shade }} /> : null}
+        {locked ? <Lock z={21} /> : null}
+      </Animated.View>
+    </Animated.View>
   );
+  if (closed) return <View style={{ height: h, width: w }}>{chamber()}</View>;
+
+  // geometry: the box ends at the bottom of the scene, the gift above it, both on the centre line
+  const winY = top + chH * 0.5;
   const sw = Math.min(w * 0.6, 166), sh = sw * 1.5;
-  const lidH = (sw * 295) / 420, rs = sw * 0.52;
-  const step = (at: number) => k.interpolate({ inputRange: [at - 1, at], outputRange: [0, 1], extrapolate: "clamp" });
+  const boxW = sw * 0.743, boxH = (boxW * 315) / 300, lidH = (sw * 295) / 420;
+  const yF = h - 12 - boxH / 2;
+  const boxCy = sh * 0.385 + boxH / 2; // the closed box's centre inside its group
+  const rs = Math.min(sw * 0.66, 112);
+  const yR = yF - boxH / 2 - rs * 0.22, yFrom = yF - boxH * 0.15;
+  const rays = Math.min(w * 1.05, 340), glow = Math.min(w * 0.95, 300);
+
+  // door: a peek of light, then the swing with a little overshoot
+  const doorDeg = (t: number) => (t < 380 ? -13 * Math.sin(Math.PI * prog(t, 0, 380)) - 4 * prog(t, 0, 380) ** 2 : -4 - 74 * back(prog(t, 380, 980), 1.3));
+  const recede = (t: number) => eInOut(prog(t, 900, 1300));
+  const outX = (t: number) => prog(t, 720, 1280);
+  const wiggle = (t: number) => (t < 1320 || t >= T_POP ? 0 : Math.sin(prog(t, 1320, T_POP) * Math.PI * 6) * 5 * (1 - 0.4 * prog(t, 1320, T_POP)));
+  const squash = (t: number) => prog(t, 1540, T_POP) ** 2 * (t < T_POP ? 1 : 0);
+  const release = (t: number) => (t < T_POP ? 0 : Math.exp(-5 * prog(t, T_POP, 2100)) * Math.cos(prog(t, T_POP, 2100) * 9));
+  const boxScale = (t: number) => 0.28 + 0.72 * back(outX(t), 1.6);
+  const lidT = (t: number) => eOut(prog(t, T_POP, 2180));
+  const riseT = (t: number) => prog(t, 1780, 2300);
+  const after = (t: number) => (t < T_POP ? 0 : 1);
   const parts = giftParts(r);
   return (
     <View style={{ height: h, width: w }}>
-      <View style={{ position: "absolute", top, left: (w - cw) / 2, width: cw, height: chH }}>
-        <Image source={ADV.frame} style={{ position: "absolute", left: 0, top: 0, width: cw, height: (cw * 390) / 460 }} resizeMode="contain" />
-        <View style={{ position: "absolute", left: cw * 0.14, top: chH * 0.13, width: rw, height: rh }}>
-          <View style={{ position: "absolute", left: rw * 0.24, width: rw * 0.52, top: 0, height: rh, backgroundColor: "#6E3419" }} />
-          {diamond(rw * 0.24)}
-          {diamond(rw * 0.76)}
-          <View style={{ position: "absolute", left: rw * 0.28, top: rh * 0.3, width: rw * 0.5, height: rh * 0.5, borderRadius: rw, backgroundColor: "#B8652A", opacity: 0.3 }} />
-        </View>
-        <Animated.View style={{
-          position: "absolute", left: cw * 0.08, top: chH * 0.07, width: dw, height: dh, transformOrigin: "7% 46%",
-          opacity: closed ? 1 : k.interpolate({ inputRange: [130 + 590 * 0.76, 720], outputRange: [1, 0.76], extrapolate: "clamp" }),
-          transform: closed ? [] : [{ perspective: 650 }, { rotateY: seg(k, 130, 720, 0, -106, EASE_DOOR, "deg") }, { translateX: seg(k, 130, 720, 0, -0.07 * dw, EASE_DOOR) }],
-        }}>
-          <Image source={ADV.hatch} style={{ width: dw, height: dh }} resizeMode="stretch" />
-          {locked ? <Lock z={21} /> : null}
-        </Animated.View>
-      </View>
-      {closed ? null : (
-        <Animated.View pointerEvents="none" style={{
-          position: "absolute", left: (w - sw) / 2, bottom: h * 0.01, width: sw, height: sh,
-          opacity: seg(k, 620, 1000, 0, 1, EASE_OUT),
-          transform: [{ translateY: seg(k, 620, 1000, -0.13 * sh, 0, EASE_OUT) }, { scale: seg(k, 620, 1000, 0.63, 1, EASE_OUT) }],
-        }}>
-          <Animated.Image source={ADV.giftBase} resizeMode="contain" style={{ position: "absolute", left: 0, top: sh * 0.46875, width: sw, height: (sw * 335) / 420, opacity: step(1080) }} />
-          <Animated.Image source={ADV.giftClosed} resizeMode="contain" style={{
-            position: "absolute", left: sw * 0.127, top: sh * 0.385, width: sw * 0.743, height: (sw * 0.743 * 315) / 300,
-            opacity: k.interpolate({ inputRange: [1000, 1180], outputRange: [1, 0], extrapolate: "clamp" }),
-          }} />
-          <Animated.Image source={ADV.giftLid} resizeMode="contain" style={{
-            position: "absolute", left: 0, top: sh * 0.334635, width: sw, height: lidH, opacity: step(1080),
-            transform: [{ translateY: seg(k, 1080, 1580, 0, -0.53 * lidH, EASE_LID) }, { rotate: seg(k, 1080, 1580, 0, -3, EASE_LID, "deg") }],
-          }} />
-          <Animated.View style={{
-            position: "absolute", left: sw * 0.24, top: sh * 0.55, width: rs, height: rs, alignItems: "center", justifyContent: "center",
-            opacity: seg(k, 1350, 1680, 0, 1, EASE_OUT),
-            transform: [{ translateY: seg(k, 1350, 1680, 0.45 * rs, -0.36 * rs, EASE_OUT) }, { scale: seg(k, 1350, 1680, 0.7, 1, EASE_OUT) }],
-          }}>{parts[0]?.icon(rs)}</Animated.View>
-          <Animated.Image source={ADV.sparkles} resizeMode="contain" style={{
-            position: "absolute", left: -sw * 0.075, top: sh * 0.23, width: sw * 1.15, height: (sw * 1.15 * 410) / 420,
-            opacity: k.interpolate({ inputRange: [1000, 1083, 1241, 1690], outputRange: [0, 0, 0.9, 0], extrapolate: "clamp" }),
-          }} />
-        </Animated.View>
+      {chamber(
+        <Animated.Image source={ADV.glow} style={{
+          position: "absolute", left: cw * 0.1, top: chH * 0.05, width: cw * 0.8, height: cw * 0.8,
+          opacity: track(k, (t) => (t < 380 ? 0.5 * Math.sin(Math.PI * prog(t, 0, 380)) + 0.2 * prog(t, 0, 380) : 0.2 + 0.8 * eOut(prog(t, 380, 800)))),
+        }} />,
+        {
+          transform: [{ perspective: 900 }, { rotateY: track(k, doorDeg, "deg") }],
+        },
+        {
+          opacity: track(k, (t) => 1 - 0.55 * recede(t)),
+          transform: [{ scale: track(k, (t) => 1 - 0.08 * recede(t)) }],
+        },
+        track(k, (t) => 0.45 * eOut(prog(t, 380, 900))), // the door turns away from the light
       )}
+      <Animated.Image source={ADV.rays} style={{
+        position: "absolute", left: (w - rays) / 2, top: yR - rays / 2, width: rays, height: rays,
+        opacity: track(k, (t) => 0.6 * eOut(prog(t, 1800, 2350))),
+        transform: [{ scale: track(k, (t) => 0.5 + 0.5 * back(prog(t, 1800, 2350), 1.2)) }, { rotate: spin.interpolate({ inputRange: [0, 1], outputRange: ["0deg", "360deg"] }) }],
+      }} />
+      <Animated.Image source={ADV.glow} style={{
+        position: "absolute", left: (w - glow) / 2, top: yR - glow / 2, width: glow, height: glow,
+        opacity: track(k, (t) => (t < T_POP ? 0.25 * prog(t, 1000, T_POP) : 1 - 0.5 * eOut(prog(t, T_POP, 2150)))),
+        transform: [{ scale: track(k, (t) => (t < T_POP ? 0.6 : 0.6 + 0.6 * eOut(prog(t, T_POP, 1950)))) }],
+      }} />
+      {/* the box's shadow on the floor */}
+      <Animated.Image source={ADV.glow} resizeMode="stretch" style={{
+        position: "absolute", left: (w - boxW * 1.4) / 2, top: yF + boxH / 2 - 15, width: boxW * 1.4, height: 28, tintColor: "#0A0306",
+        opacity: track(k, (t) => 0.7 * eOut(prog(t, 1000, 1280))),
+        transform: [{ scaleX: track(k, (t) => 0.4 + 0.6 * eOut(prog(t, 1000, 1280)) * (1 + 0.08 * squash(t) - 0.1 * release(t))) }],
+      }} />
+      <Animated.View pointerEvents="none" style={{
+        position: "absolute", left: (w - sw) / 2, top: yF - boxCy, width: sw, height: sh, transformOrigin: `50% ${(boxCy / sh) * 100}%`,
+        opacity: track(k, (t) => prog(t, 720, 860)),
+        transform: [
+          { translateY: track(k, (t) => (winY - yF) * (1 - eOut(outX(t))) - 22 * Math.sin(Math.PI * outX(t))) },
+          { rotate: track(k, (t) => -10 * (1 - back(outX(t), 1.2)) + wiggle(t), "deg") },
+          { scaleX: track(k, (t) => boxScale(t) * (1 + 0.07 * squash(t) - 0.06 * release(t))) },
+          { scaleY: track(k, (t) => boxScale(t) * (1 - 0.09 * squash(t) + 0.12 * release(t))) },
+        ],
+      }}>
+        <Animated.Image source={ADV.giftBase} resizeMode="contain" style={{ position: "absolute", left: 0, top: sh * 0.46875, width: sw, height: (sw * 335) / 420, opacity: track(k, after) }} />
+        <Animated.Image source={ADV.giftClosed} resizeMode="contain" style={{ position: "absolute", left: sw * 0.127, top: sh * 0.385, width: boxW, height: boxH, opacity: track(k, (t) => 1 - after(t)) }} />
+        <Animated.Image source={ADV.giftLid} resizeMode="contain" style={{
+          position: "absolute", left: 0, top: sh * 0.334635, width: sw, height: lidH,
+          opacity: track(k, (t) => after(t) * (1 - prog(t, 1960, 2180))),
+          transform: [
+            { translateX: track(k, (t) => -0.3 * sw * lidT(t)) },
+            { translateY: track(k, (t) => -1.15 * lidH * lidT(t) + 0.25 * lidH * prog(t, 1960, 2180) ** 2) },
+            { rotate: track(k, (t) => -32 * lidT(t), "deg") },
+          ],
+        }} />
+      </Animated.View>
+      <Animated.View pointerEvents="none" style={{
+        position: "absolute", left: (w - rs) / 2, top: yR - rs / 2, width: rs, height: rs, alignItems: "center", justifyContent: "center",
+        opacity: track(k, (t) => prog(t, 1780, 1880)),
+        transform: [
+          { translateY: Animated.add(track(k, (t) => (yFrom - yR) * (1 - eOut(riseT(t)))), bob.interpolate({ inputRange: [0, 1], outputRange: [0, -4] })) },
+          { scale: track(k, (t) => 0.3 + 0.7 * back(riseT(t), 2.2)) },
+        ],
+      }}>{parts[0]?.icon(rs)}</Animated.View>
+      <Animated.Image source={ADV.sparkles} resizeMode="contain" style={{
+        position: "absolute", left: (w - sw * 1.3) / 2, top: yR - (sw * 1.3 * 410) / 420 / 2, width: sw * 1.3, height: (sw * 1.3 * 410) / 420,
+        opacity: track(k, (t) => (t < T_POP ? 0 : prog(t, T_POP, 1800) * (1 - prog(t, 2000, 2380)))),
+        transform: [{ scale: track(k, (t) => 0.5 + 0.8 * eOut(prog(t, T_POP, 2380))) }],
+      }} />
+      <Pressable onPress={skip} style={StyleSheet.absoluteFill} accessible={false} />
     </View>
   );
 }
@@ -294,14 +396,13 @@ function WindowDialog({ d, s, now, onClose, onOpen, onReplay, onPlay }: {
   const reduced = useReduceMotion() ?? false;
   const [shown, setShown] = useState(d.mode !== "open");
   const enter = useRef(new Animated.Value(0)).current;
+  const card = useRef(new Animated.Value(d.mode === "open" ? 0 : 1)).current;
   useEffect(() => { Animated.timing(enter, { toValue: 1, duration: 200, easing: Easing.out(Easing.cubic), useNativeDriver: true }).start(); }, [enter]);
   useEffect(() => {
-    if (d.mode !== "open") return setShown(true);
-    setShown(reduced);
-    if (reduced) return;
-    const tm = setTimeout(() => setShown(true), T_SHOWN);
-    return () => clearTimeout(tm);
-  }, [d.mode, d.run, reduced]);
+    if (d.mode !== "open") return;
+    if (!shown) return card.setValue(0);
+    Animated.spring(card, { toValue: 1, friction: 7, tension: 80, useNativeDriver: true }).start();
+  }, [shown, d.mode, card]);
   const r = ADVENT[d.n - 1];
   const g = giftText(r);
   const dw = Math.min(W - 24, 370), sw = dw - 32;
@@ -335,14 +436,14 @@ function WindowDialog({ d, s, now, onClose, onOpen, onReplay, onPlay }: {
               <Txt center style={[F.black, { fontSize: 24, lineHeight: 28, marginTop: 4, color: "#FFF2DB" }]}>{t("adv.window", { n: d.n })}</Txt>
             </View>
             {d.mode === "got" ? <View style={{ height: 16 }} />
-              : <Scene key={d.mode} w={sw} h={sceneH} r={r} run={d.run} closed={info} locked={d.mode === "future"} reduced={reduced} />}
-            <View style={ui.result} accessibilityLiveRegion="polite">
+              : <Scene key={d.mode} w={sw} h={sceneH} r={r} run={d.run} closed={info} locked={d.mode === "future"} reduced={reduced} onDone={() => setShown(true)} />}
+            <Animated.View style={[ui.result, { opacity: card, transform: [{ translateY: card.interpolate({ inputRange: [0, 1], outputRange: [14, 0] }) }, { scale: card.interpolate({ inputRange: [0, 1], outputRange: [0.96, 1] }) }] }]} accessibilityLiveRegion="polite">
               {res.art ? <View style={{ width: 47, height: 42, alignItems: "center", justifyContent: "center" }}>{giftParts(r)[0]?.icon(42)}</View> : null}
               <View style={{ flex: 1, minWidth: 0 }}>
                 <Txt style={[F.black, { fontSize: 16, lineHeight: 20, color: "#FFF2DB" }]}>{res.title}</Txt>
                 <Txt style={[F.xbold, { fontSize: 12, lineHeight: 16, marginTop: 2, color: "#F2D9C7" }]}>{res.detail}</Txt>
               </View>
-            </View>
+            </Animated.View>
             <View style={{ marginTop: 12, gap: 8 }}>
               {d.mode !== "missed" ? done : way === "credit" ? (
                 <GameButton title={t("adv.byRound")} color="green" onPress={() => onOpen(d.n)} label={t("adv.byRound")} />

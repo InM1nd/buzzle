@@ -25,6 +25,8 @@ const MUG = require("../../assets/art/cocoa/mug_glass.webp");
 const SHELF = require("../../assets/art/cocoa/shelf_wood.webp");
 const UNDO = require("../../assets/art/cocoa/icon_undo.webp");
 const ADD = require("../../assets/art/cocoa/icon_add_mug.webp");
+/** side light over the drink (scripts/cocoa_liquid_light.py): dark at the walls, a highlight at 30 % */
+const LIGHT = require("../../assets/art/cocoa/liquid_light.webp");
 /** a finished drink gets its topping (cocoa, sbiten, mint tea, berry morse, honey milk; the two extra drinks have none) */
 const TOPPER = [
   require("../../assets/art/cocoa/topper_marshmallow.webp"), require("../../assets/art/cocoa/topper_cinnamon.webp"),
@@ -35,6 +37,14 @@ const DRINK = ["#824529", "#F3AA24", "#659E57", "#B94769", "#F4DCA7", "#9C2F3C",
 const GLYPH = ["●", "◆", "♣", "♥", "✿", "▲", "★"];
 const GLYPH_ON = ["#FFE9D2", "#5A3200", "#E6FFE9", "#FFE3EC", "#8A5A2B", "#FFE0E0", "#E6E6FF"];
 const FOAM = "#FFFFFF"; // whipped cream: whiter than honey milk, with a grey "?"
+const mixHex = (a: string, b: string, w: number) => {
+  const c = (h: string, k: number) => parseInt(h.slice(1 + 2 * k, 3 + 2 * k), 16);
+  return `#${[0, 1, 2].map((k) => Math.round(c(a, k) + (c(b, k) - c(a, k)) * w).toString(16).padStart(2, "0")).join("")}`;
+};
+/** the visible drink surface (design/art/cocoa-liquid-v2): lit top, darker rim, a light glint in front; boundaries bend a little */
+const paint = (color: number, hidden: boolean) => (hidden ? FOAM : DRINK[color]);
+const SURF = { top: (c: string) => mixHex(c, "#FFF1CC", 0.36), rim: (c: string) => mixHex(c, "#2A1208", 0.34), seam: (c: string) => mixHex(c, "#FFF1CC", 0.4) };
+const DEPTH = 0.09, BEND = 0.034; // surface half-height and boundary bend, as a share of the drink's width
 const UNDOS = 3;
 const LIFT = 16; // a picked mug rises this much; the pour starts from there
 
@@ -77,21 +87,74 @@ function layout(n: number, W: number, maxH: number): Geo {
 /** liquid box inside a mug cell of size w × h (square) */
 const inner = (w: number, h: number) => ({ left: w * V.x0, right: w * (1 - V.x1), top: h * V.top, bottom: h * (1 - V.bottom), u: (h * (V.bottom - V.top)) / CAP });
 
-function Layer({ color, hidden, h }: { color: number; hidden: boolean; h: number | Animated.AnimatedInterpolation<number> }) {
+type Num = number | Animated.AnimatedInterpolation<number> | Animated.AnimatedAddition<number>;
+/** a flat ellipse (a circle squashed vertically), centred on (cx, cy); size d is the base circle, w × 2h the ellipse */
+function Ellipse({ cx, cy, w, h, d, color, opacity }: { cx: Num; cy: Num; w: Num; h: Num; d: number; color: string; opacity?: Num }) {
+  const sc = (v: Num) => (typeof v === "number" ? v / d : Animated.multiply(v, 1 / d));
   return (
-    <Animated.View style={{ height: h, backgroundColor: hidden ? FOAM : DRINK[color], borderTopWidth: 1, borderTopColor: "rgba(255,255,255,0.35)", alignItems: "center", justifyContent: "center", overflow: "hidden" }}>
-      <Text style={[F.black, { fontSize: 13, color: hidden ? "#9A8F86" : GLYPH_ON[color], opacity: 0.85 }]}>{hidden ? "?" : GLYPH[color]}</Text>
-    </Animated.View>
+    <Animated.View pointerEvents="none" style={{
+      position: "absolute", left: 0, top: 0, width: d, height: d, borderRadius: d / 2, backgroundColor: color, opacity: opacity ?? 1,
+      transform: [{ translateX: typeof cx === "number" ? cx - d / 2 : Animated.add(cx, -d / 2) }, { translateY: typeof cy === "number" ? cy - d / 2 : Animated.add(cy, -d / 2) },
+        { scaleX: sc(w) }, { scaleY: typeof h === "number" ? (2 * h) / d : Animated.multiply(h, 2 / d) }],
+    }} />
+  );
+}
+/** the free surface of the top drink: rim, lit top, front glint */
+function Surface({ cx, cy, w, d, color, opacity }: { cx: Num; cy: Num; w: Num; d: number; color: string; opacity?: Num }) {
+  const k = (f: number) => (typeof w === "number" ? w * f : Animated.multiply(w, f));
+  const dx = (f: number) => (typeof cx === "number" && typeof w === "number" ? cx + w * f : Animated.add(cx, Animated.multiply(w, f)));
+  const dy = (f: number) => (typeof cy === "number" && typeof w === "number" ? cy + w * f : Animated.add(cy, Animated.multiply(w, f)));
+  return (<>
+    <Ellipse cx={cx} cy={cy} w={w} h={k(DEPTH)} d={d} color={SURF.rim(color)} opacity={opacity} />
+    <Ellipse cx={cx} cy={dy(DEPTH * 0.12)} w={k(0.96)} h={k(DEPTH * 0.86)} d={d} color={SURF.top(color)} opacity={opacity} />
+    <Ellipse cx={dx(-0.12)} cy={dy(DEPTH * 0.3)} w={k(0.5)} h={k(DEPTH * 0.34)} d={d} color="rgba(255,244,214,0.75)" opacity={opacity} />
+  </>);
+}
+
+/** the drinks in an upright mug: bands from the bottom, bent seams, side light, the visible surface on top.
+ *  `extra` is a block being poured in (animated height) */
+function Liquid({ cup, hidden, u, W, extra }: { cup: Cup; hidden: number; u: number; W: number; extra?: { color: number; h: Animated.AnimatedInterpolation<number> | Animated.Value } }) {
+  const n = cup.length;
+  if (!n && !extra) return null;
+  const H = CAP * u, d = W; // the liquid box is W × H; surface y counts from its top
+  const y = (k: number) => H - k * u;
+  const top = extra ? Animated.subtract(y(n), extra.h) : y(n);
+  return (
+    <View style={StyleSheet.absoluteFill}>
+      {cup.map((c, k) => (
+        <View key={k} style={{ position: "absolute", left: 0, right: 0, top: y(k + 1), height: u, backgroundColor: paint(c, k < hidden), alignItems: "center", justifyContent: "center" }}>
+          <Text style={[F.black, { fontSize: 13, color: k < hidden ? "#9A8F86" : GLYPH_ON[c], opacity: 0.85 }]}>{k < hidden ? "?" : GLYPH[c]}</Text>
+        </View>
+      ))}
+      {extra ? (
+        <Animated.View style={{ position: "absolute", left: 0, right: 0, top, height: extra.h, backgroundColor: DRINK[extra.color], alignItems: "center", justifyContent: "center", overflow: "hidden" }}>
+          <Text style={[F.black, { fontSize: 13, color: GLYPH_ON[extra.color], opacity: 0.85 }]}>{GLYPH[extra.color]}</Text>
+        </Animated.View>
+      ) : null}
+      {/* seams: the upper drink bulges a little into the lower one, with a light line */}
+      {cup.slice(1).map((c, j) => (
+        <React.Fragment key={`s${j}`}>
+          <Ellipse cx={W / 2} cy={y(j + 1) + 0.8} w={W} h={W * BEND} d={d} color={SURF.seam(paint(cup[j], j < hidden))} />
+          <Ellipse cx={W / 2} cy={y(j + 1)} w={W} h={W * BEND} d={d} color={paint(c, j + 1 < hidden)} />
+        </React.Fragment>
+      ))}
+      {extra && n ? <Ellipse cx={W / 2} cy={y(n)} w={W} h={W * BEND} d={d} color={DRINK[extra.color]} opacity={extra.h.interpolate({ inputRange: [0, 2], outputRange: [0, 1], extrapolate: "clamp" })} /> : null}
+      <Animated.Image source={LIGHT} resizeMode="stretch" style={{ position: "absolute", left: 0, width: W, top, bottom: 0 }} />
+      {n ? <Surface cx={W / 2} cy={y(n)} w={W} d={d} color={paint(cup[n - 1], n - 1 < hidden)} /> : null}
+      {extra ? <Surface cx={W / 2} cy={top} w={W} d={d} color={DRINK[extra.color]} opacity={extra.h.interpolate({ inputRange: [0, 2], outputRange: [0, 1], extrapolate: "clamp" })} /> : null}
+    </View>
   );
 }
 
 /** the glass picture over the liquid; liquid is passed as children, clipped to the liquid box */
 function Glass({ w, h, children }: { w: number; h: number; children?: React.ReactNode }) {
   const i = inner(w, h);
+  // the clip reaches a little above the liquid box, so a full mug still shows the back of its surface
+  const e = (w - i.left - i.right) * DEPTH * 1.3;
   return (
     <View style={{ width: w, height: h }}>
-      <View style={{ position: "absolute", left: i.left, right: i.right, top: i.top, bottom: i.bottom, overflow: "hidden", borderBottomLeftRadius: w * 0.07, borderBottomRightRadius: w * 0.07 }}>
-        {children}
+      <View style={{ position: "absolute", left: i.left, right: i.right, top: i.top - e, bottom: i.bottom, overflow: "hidden", borderBottomLeftRadius: w * 0.07, borderBottomRightRadius: w * 0.07 }}>
+        <View style={{ position: "absolute", left: 0, right: 0, top: e, bottom: 0 }}>{children}</View>
       </View>
       <Image source={MUG} style={{ position: "absolute", left: 0, top: 0, width: w, height: h }} />
     </View>
@@ -129,10 +192,7 @@ function Mug({ cup, hidden, ice, w, h, selected, extra, onPress, index, shake }:
     <Press onPress={onPress} scaleTo={0.97} haptic={false} accessibilityRole="button" accessibilityLabel={t("cs.mugA11y", { i: index + 1, layers: a11y })} accessibilityState={{ selected }}>
       <Animated.View style={{ transform: [{ translateX: shakeX }, { translateY: Animated.add(lift, hop) }] }}>
         <Glass w={w} h={h}>
-          <View style={{ position: "absolute", left: 0, right: 0, bottom: 0, flexDirection: "column-reverse" }}>
-            {cup.map((c, k) => <Layer key={k} color={c} hidden={k < hidden} h={i.u} />)}
-            {extra ? <Layer color={extra.color} hidden={false} h={extra.h} /> : null}
-          </View>
+          <Liquid cup={cup} hidden={hidden} u={i.u} W={w - i.left - i.right} extra={extra} />
           {ice > 0 ? (
             <View style={[StyleSheet.absoluteFill, { backgroundColor: "rgba(200,232,255,0.62)", alignItems: "center", justifyContent: "center" }]}>
               <Text style={[F.black, { fontSize: w * 0.26, color: "#2E6E9E" }]}>❄</Text>
@@ -412,6 +472,15 @@ function usePourTrack(pr: Pouring, geo: Geo) {
       for (let k = 0; k < 16; k++) { const m = (lo + hi) / 2; if (areaBelow(poly, m) > need) lo = m; else hi = m; }
       return (lo + hi) / 2;
     };
+    /** where the horizontal line y crosses the tilted box: left and right x (relative to the box centre) */
+    const chord = (th: number, y: number) => {
+      const poly = box(th), xs: number[] = [];
+      poly.forEach((a, k) => {
+        const b = poly[(k + 1) % poly.length];
+        if ((a.y - y) * (b.y - y) <= 0 && a.y !== b.y) xs.push(a.x + ((y - a.y) / (b.y - a.y)) * (b.x - a.x));
+      });
+      return xs.length ? { l: Math.min(...xs), r: Math.max(...xs) } : { l: 0, r: 0 };
+    };
     /** the tilt at which `vol` layers just reach the lip on the pouring side */
     const reach = (vol: number, dir: number) => {
       let lo = 0, hi = 1.45;
@@ -449,22 +518,23 @@ function usePourTrack(pr: Pouring, geo: Geo) {
     const qs = Array.from({ length: 3 * STEPS + 1 }, (_, k) => k / STEPS);
     const frames = qs.map((q) => {
       const a = tilt(q), th = dir * a, c = centre(q, a), v = vol(q), sf = surface(q);
+      const tops = [level(th, v), ...Array.from({ length: keep }, (_, j) => level(th, keep - j))];
       return {
         rot: (th * 180) / Math.PI, x: c.x - rest.x, y: c.y - rest.y,
-        // layer tops (relative to the box centre): the poured block, then the kept ones from the top down
-        tops: [level(th, v), ...Array.from({ length: keep }, (_, j) => level(th, keep - j))],
+        // layer tops (relative to the box centre): the poured block, then the kept ones from the top down; and their chords
+        tops, chords: tops.map((y) => chord(th, y)), poured: clamp01((v - keep) / 0.12),
         streamTop: P.y + (sf - P.y) * span(1.9, 1.98, q), streamBot: P.y + (sf - P.y) * span(1, 1.08, q), surface: sf,
       };
     });
     const track = (get: (f: (typeof frames)[number]) => number) => ({ inputRange: qs, outputRange: frames.map(get), extrapolate: "clamp" as const });
     const deg = (get: (f: (typeof frames)[number]) => number) => ({ inputRange: qs, outputRange: frames.map((f) => `${get(f)}deg`), extrapolate: "clamp" as const });
-    return { s, hh, P, keep, cup, track, deg };
+    return { s, hw, hh, P, keep, cup, track, deg };
   }, [pr, geo]);
 }
 
 /** the lifted copy of the source mug and the stream */
 function Flying({ pr, geo, p }: { pr: Pouring; geo: Geo; p: Animated.Value }) {
-  const { s, hh, P, keep, cup, track, deg } = usePourTrack(pr, geo);
+  const { s, hw, hh, P, keep, cup, track, deg } = usePourTrack(pr, geo);
   const src = geo.pos[pr.from];
   const sw = Math.max(5, s * 0.065);
   const sTop = p.interpolate(track((f) => f.streamTop));
@@ -473,6 +543,11 @@ function Flying({ pr, geo, p }: { pr: Pouring; geo: Geo; p: Animated.Value }) {
   const ripple = p.interpolate({ inputRange: [0, 1.08, 1.2, 1.85, 1.98, 3], outputRange: [0, 0, 1, 1, 0, 0], extrapolate: "clamp" });
   // the liquid box inside the counter-rotated frame: its centre sits at (s, s + hh) of the oversized frame
   const top = (k: number) => p.interpolate(track((f) => s + hh + f.tops[k]));
+  // surface ellipses: centre and width of each level's chord, in the counter-rotated frame
+  const cx = (k: number) => p.interpolate(track((f) => s + hw + (f.chords[k].l + f.chords[k].r) / 2));
+  const cw = (k: number) => p.interpolate(track((f) => Math.max(0.01, f.chords[k].r - f.chords[k].l)));
+  const D = 4 * hw;
+  const colorOf = (c: number) => (c < pr.before.hidden[pr.from] ? FOAM : DRINK[cup[c]]);
   return (
     <>
       <Animated.View pointerEvents="none" style={{ position: "absolute", left: P.x - sw / 2, top: sTop, width: sw, height: sH, borderRadius: sw / 2, backgroundColor: DRINK[pr.color], opacity: on, overflow: "hidden" }}>
@@ -489,8 +564,28 @@ function Flying({ pr, geo, p }: { pr: Pouring; geo: Geo; p: Animated.Value }) {
             <Animated.View style={{ position: "absolute", left: 0, right: 0, bottom: 0, top: top(0), backgroundColor: DRINK[pr.color] }} />
             {Array.from({ length: keep }, (_, j) => {
               const c = keep - 1 - j; // kept layer index from the bottom
-              return <Animated.View key={j} style={{ position: "absolute", left: 0, right: 0, bottom: 0, top: top(j + 1), backgroundColor: c < pr.before.hidden[pr.from] ? FOAM : DRINK[cup[c]], borderTopWidth: 1, borderTopColor: "rgba(255,255,255,0.35)" }} />;
+              return <Animated.View key={j} style={{ position: "absolute", left: 0, right: 0, bottom: 0, top: top(j + 1), backgroundColor: colorOf(c) }} />;
             })}
+            {/* seams between the kept layers (and under the poured block), on the same horizontal lines */}
+            {Array.from({ length: keep }, (_, j) => {
+              const k = j + 1, c = keep - 1 - j; // the seam on top of kept layer c
+              const upper = k === 1 ? DRINK[pr.color] : colorOf(c + 1);
+              const op = k === 1 ? p.interpolate(track((f) => f.poured)) : undefined;
+              return (
+                <React.Fragment key={`s${j}`}>
+                  <Ellipse cx={cx(k)} cy={Animated.add(top(k), 0.8)} w={cw(k)} h={Animated.multiply(cw(k), BEND)} d={D} color={SURF.seam(colorOf(c))} opacity={op} />
+                  <Ellipse cx={cx(k)} cy={top(k)} w={cw(k)} h={Animated.multiply(cw(k), BEND)} d={D} color={upper} opacity={op} />
+                </React.Fragment>
+              );
+            })}
+            {/* side light, in the mug's own frame, only where there's drink */}
+            <Animated.View style={{ position: "absolute", left: 0, right: 0, bottom: 0, top: top(0), overflow: "hidden" }}>
+              <Animated.View style={{ position: "absolute", left: 0, width: 2 * hw + 2 * s, height: 2 * hh + 2 * s, top: Animated.multiply(top(0), -1), transform: [{ rotate: p.interpolate(deg((f) => f.rot)) }] }}>
+                <Image source={LIGHT} resizeMode="stretch" style={{ position: "absolute", left: s, top: s, width: 2 * hw, height: 2 * hh }} />
+              </Animated.View>
+            </Animated.View>
+            {keep ? <Surface cx={cx(1)} cy={top(1)} w={cw(1)} d={D} color={colorOf(keep - 1)} opacity={p.interpolate(track((f) => 1 - f.poured))} /> : null}
+            <Surface cx={cx(0)} cy={top(0)} w={cw(0)} d={D} color={DRINK[pr.color]} opacity={p.interpolate(track((f) => f.poured))} />
           </Animated.View>
         </Glass>
       </Animated.View>

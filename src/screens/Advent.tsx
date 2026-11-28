@@ -1,6 +1,6 @@
 /** 1.7 winter: the advent calendar (card on the Tasks tab + the 24-window sheet) and the winter shop block. */
-import React, { useState } from "react";
-import { Image, StyleSheet, View } from "react-native";
+import React, { useEffect, useRef, useState } from "react";
+import { Animated, Easing, Image, Modal, Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from "react-native";
 import { t, tx } from "../i18n";
 import {
   adventOpenWay, adventVisible, GameState, nyView, rewardReady, today, winterBeeHome, winterView,
@@ -9,13 +9,16 @@ import { BeeSprite } from "../ui/BeeSprite";
 import { BOOSTERS, BoosterId, BOX_INFO } from "../logic/loot";
 import { FLOWER_BY_ID } from "../logic/garden";
 import type { Reward } from "../logic/tasks";
-import { ADVENT, ADVENT_DAYS, ADVENT_POLLEN, adventWindow, FLAKES_PER_FRAGMENT, NY_TRACK, WINTER_FLOWERS, WINTER_FRAGMENTS, WSHOP } from "../logic/winter";
+import { ADVENT, ADVENT_DAYS, ADVENT_POLLEN, AdventState, adventWindow, decemberDate, FLAKES_PER_FRAGMENT, NY_TRACK, WINTER_FLOWERS, WINTER_FRAGMENTS, WSHOP } from "../logic/winter";
 import { GARDEN_ART } from "../ui/beeArt";
 import { weekOf } from "../logic/day";
 import { ART } from "../ui/art";
 import { Bar, Bobbing, Card, CloseBtn, GameButton, Overlay, Press, Txt } from "../ui/components";
 import { BOOSTER_ART, boxArt, ItemIcon } from "../ui/lootUi";
-import { C, F, K, themed } from "../ui/theme";
+import { C, F, isNight, K, shadow, themed } from "../ui/theme";
+import { useReduceMotion } from "../ui/EventCine";
+import { addBackListener } from "../platform/back";
+import { useInsets } from "../platform/insets";
 
 const BULBS = ["#E8463C", "#F5B82E", "#3FA65B", "#3D8BE0"];
 
@@ -54,24 +57,25 @@ function WinterProgress({ s, now }: { s: GameState; now: number }) {
   );
 }
 
-/** what a gift holds, as icon rows (items drawn like the album) */
-function GiftLines({ r }: { r: Reward }) {
-  const rows: { icon: React.ReactNode; text: string }[] = [];
-  const img = (src: number) => <Image source={src} style={{ width: 40, height: 40 }} resizeMode="contain" />;
-  for (const id of r.items ?? []) rows.push({ icon: <ItemIcon id={id} size={40} />, text: tx(`item.${id}`) });
-  for (const k of r.boxes ?? []) rows.push({ icon: img(boxArt(k)), text: BOX_INFO[k].name });
-  if (r.frags) rows.push({ icon: img(ART.winterFragment), text: `${t("win.frag")} ×${r.frags}` });
-  for (const [f, n] of Object.entries(r.seeds ?? {})) rows.push({ icon: img(ART.seed), text: `${FLOWER_BY_ID[f]?.name ?? f} ×${n}` });
-  for (const [b, n] of Object.entries(r.boosters ?? {}) as [BoosterId, number][]) rows.push({ icon: img(BOOSTER_ART[b]), text: `${BOOSTERS[b].name} ×${n}` });
-  if (r.jelly) rows.push({ icon: img(ART.jelly), text: `+${r.jelly}` });
-  if (r.pollen) rows.push({ icon: img(ART.pollen), text: `+${r.pollen}` });
-  return (
-    <View style={{ gap: 8, alignSelf: "stretch" }}>
-      {rows.map((x, i) => (
-        <View key={i} style={styles.giftRow}>{x.icon}<Txt v="h3" style={{ flex: 1 }} numberOfLines={2}>{x.text}</Txt></View>
-      ))}
-    </View>
-  );
+/** what a gift holds: one picture + name per part (items drawn like the album), the first part is the headline */
+type Part = { icon: (size: number) => React.ReactNode; text: string; item?: boolean };
+function giftParts(r: Reward): Part[] {
+  const img = (src: number) => (z: number) => <Image source={src} style={{ width: z, height: z }} resizeMode="contain" />;
+  const out: Part[] = [];
+  for (const id of r.items ?? []) out.push({ icon: (z) => <ItemIcon id={id} size={z} />, text: tx(`item.${id}`), item: true });
+  for (const k of r.boxes ?? []) out.push({ icon: img(boxArt(k)), text: BOX_INFO[k].name });
+  if (r.frags) out.push({ icon: img(ART.winterFragment), text: r.frags > 1 ? `${t("win.frag")} ×${r.frags}` : t("win.frag") });
+  for (const [f, n] of Object.entries(r.seeds ?? {})) out.push({ icon: img(ART.seed), text: `${FLOWER_BY_ID[f]?.name ?? f} ×${n}` });
+  for (const [b, n] of Object.entries(r.boosters ?? {}) as [BoosterId, number][]) out.push({ icon: img(BOOSTER_ART[b]), text: `${BOOSTERS[b].name} ×${n}` });
+  if (r.jelly) out.push({ icon: img(ART.jelly), text: t("drop.jelly", { n: r.jelly }) });
+  if (r.pollen) out.push({ icon: img(ART.pollen), text: t("ls.pollenN", { n: r.pollen }) });
+  return out;
+}
+/** headline (two costumes read as one gift: "hat + scarf") and the rest as a detail line */
+function giftText(r: Reward): { title: string; detail: string } {
+  const p = giftParts(r);
+  const head = p.length > 1 && p[0].item && p[1].item ? 2 : 1;
+  return { title: p.slice(0, head).map((x) => x.text).join(" + "), detail: p.slice(head).map((x) => x.text).join(", ") };
 }
 
 /** Tasks tab card (December): the garland and today's window */
@@ -104,80 +108,397 @@ export function AdventCard({ s, now, onOpen }: { s: GameState; now: number; onOp
   );
 }
 
-type Panel = { kind: "got"; n: number; r: Reward } | { kind: "catchup" | "future" | "soon"; n: number } | null;
+// ---------------------------------------------------------------- the calendar screen (design/art/winter-advent-hatches-v5)
+const ADV = {
+  hatch: require("../../assets/art/winter/advent/hatch.webp"),
+  frame: require("../../assets/art/winter/advent/frame.webp"),
+  giftClosed: require("../../assets/art/winter/advent/gift_closed.webp"),
+  giftBase: require("../../assets/art/winter/advent/gift_base.webp"),
+  giftLid: require("../../assets/art/winter/advent/gift_lid.webp"),
+  sparkles: require("../../assets/art/winter/advent/sparkles.webp"),
+  bgDay: require("../../assets/art/winter/advent/hive_day.webp"),
+  bgNight: require("../../assets/art/winter/advent/hive_night.webp"),
+  star: require("../../assets/art/winter/advent/star.webp"),
+};
+const HATCH_AR = 349 / 400;
+const INK = "#4A2C12", MUTED = "#785F49";
 
-/** the 24 windows; opening goes through onWindow (App commits the state) */
+type Look = "claimed" | "missed" | "available" | "future";
+const lookOf = (st: AdventState): Look => (st === "open" ? "claimed" : st === "catchup" ? "missed" : st === "today" ? "available" : "future");
+const TONE: Record<Look, { bg: string; fg: string; bd: string }> = {
+  claimed: { bg: "#EDF2E4", fg: "#315D3B", bd: "#EDF2E4" },
+  missed: { bg: "#F1E7F5", fg: "#684382", bd: "#F1E7F5" },
+  available: { bg: "#FFE6A9", fg: "#563618", bd: "#D49A43" },
+  future: { bg: "#F6EAD4", fg: "#705538", bd: "#F6EAD4" },
+};
+const MARK: Record<Look, string> = { claimed: "✓", missed: "↻", available: "✦", future: "" };
+const stateLabel = (l: Look) => t(l === "claimed" ? "adv.stOpen" : l === "missed" ? "adv.stMissed" : l === "available" ? "adv.stToday" : "adv.stFuture");
+
+/** the padlock: its own layer, exactly in the middle of the door */
+function Lock({ z }: { z: number }) {
+  const h = (z * 16) / 15, bw = z > 18 ? 2.5 : 2, kw = z > 18 ? 4 : 3, kh = z > 18 ? 5 : 4;
+  const shape = (c: string, dy: number) => (
+    <View style={{ position: "absolute", left: 0, top: dy, width: z, height: h }}>
+      <View style={{ position: "absolute", left: z * 0.2, right: z * 0.2, top: 0, height: h * 0.61, borderWidth: bw, borderBottomWidth: 0, borderColor: c, borderTopLeftRadius: z * 0.6, borderTopRightRadius: z * 0.6 }} />
+      <View style={{ position: "absolute", left: 0, right: 0, top: h * 0.39, bottom: 0, borderRadius: 2.5, backgroundColor: c }} />
+    </View>
+  );
+  return (
+    <View pointerEvents="none" style={{ position: "absolute", left: "50%", top: "50%", width: z, height: h, marginLeft: -z / 2, marginTop: -h / 2 }}>
+      {shape("#F8DFAB", 1)}
+      {shape("#805024", 0)}
+      <View style={{ position: "absolute", left: (z - kw) / 2, top: h * 0.39 + (h * 0.61 - kh) / 2, width: kw, height: kh, borderRadius: kw / 2, backgroundColor: "#FFDDA0" }} />
+    </View>
+  );
+}
+
+function Door({ w, locked }: { w: number; locked?: boolean }) {
+  return (
+    <View style={{ width: w, height: w * HATCH_AR }}>
+      <Image source={ADV.hatch} style={{ width: w, height: w * HATCH_AR, opacity: locked ? 0.59 : 1 }} resizeMode="contain" />
+      {locked ? <Lock z={w >= 60 ? 21 : 15} /> : null}
+    </View>
+  );
+}
+
+/** one window of the grid: a small cell, or a full-width row for 6, 12, 18 and 24 */
+function DayTile({ n, st, cell, wide, onPress }: { n: number; st: AdventState; cell: number; wide?: boolean; onPress: () => void }) {
+  const l = lookOf(st), tone = TONE[l];
+  const final = n === ADVENT_DAYS && l === "future";
+  const mark = MARK[l] ? <Txt style={[F.black, wide ? ui.markWide : ui.mark, { color: tone.fg }]}>{MARK[l]}</Txt> : null;
+  const label = `${t("adv.window", { n })}, ${stateLabel(l)}`;
+  if (!wide) {
+    const art = l === "claimed" ? giftParts(ADVENT[n - 1])[0]?.icon(Math.min(41, cell - 8)) : <Door w={Math.min(47, cell - 8)} locked={l === "future"} />;
+    return (
+      <Press onPress={onPress} scaleTo={0.96} haptic={false} accessibilityRole="button" accessibilityLabel={label}
+        style={[ui.day, { width: cell, backgroundColor: tone.bg, borderColor: tone.bd }]}>
+        <Txt style={[F.black, ui.dayNum, { color: tone.fg }]}>{n}</Txt>
+        {mark}
+        <View style={{ height: 41, justifyContent: "center", alignItems: "center" }}>{art}</View>
+      </Press>
+    );
+  }
+  const heading = l === "claimed" ? giftText(ADVENT[n - 1]).title : l === "available" ? t("adv.dayGift") : n === ADVENT_DAYS ? t("adv.last") : t("adv.gift");
+  const art = l === "claimed" ? <View style={{ width: 70, height: 62, alignItems: "center", justifyContent: "center" }}>{giftParts(ADVENT[n - 1])[0]?.icon(58)}</View>
+    : final ? (
+      <View style={{ flexDirection: "row", alignItems: "flex-end", gap: 3 }}>
+        <Door w={64} locked />
+        <Image source={ADV.giftClosed} style={{ width: 43, height: 46 }} resizeMode="contain" />
+      </View>
+    ) : <Door w={70} locked={l === "future"} />;
+  return (
+    <Press onPress={onPress} scaleTo={0.98} haptic={false} accessibilityRole="button" accessibilityLabel={label}
+      style={[ui.feat, { backgroundColor: tone.bg, borderColor: tone.bd },
+        l === "claimed" && { backgroundColor: "#E8EFDA", borderColor: "#D4DFBF" },
+        l === "future" && { backgroundColor: "#F4EAD8", borderColor: "#EADCC2" },
+        l === "available" && { minHeight: 88, backgroundColor: "#FFE6A3" },
+        final && { minHeight: 86, backgroundColor: "#F4E4D4", borderColor: "#E9D5BD", paddingRight: 16 }]}>
+      <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
+        <Txt style={[F.black, { fontSize: 12, lineHeight: 15, color: final ? "#77503D" : tone.fg }]}>{t("adv.date", { n })}</Txt>
+        <Txt numberOfLines={2} style={[F.black, { fontSize: l === "available" ? 20 : 16, lineHeight: l === "available" ? 24 : 20, color: final ? "#77503D" : tone.fg }]}>{heading}</Txt>
+      </View>
+      {art}
+      {final ? null : mark}
+    </Press>
+  );
+}
+
+/** the window opening: the door swings open, the box arrives, its lid lifts and the gift rises (CSS timeline of the mockup) */
+const T_END = 1700, T_SHOWN = 1590;
+function seg(k: Animated.Value, t0: number, t1: number, a: number, b: number, ease: (x: number) => number = (x) => x, unit = "") {
+  const inputRange: number[] = [], out: number[] = [];
+  for (let i = 0; i <= 10; i++) { inputRange.push(t0 + ((t1 - t0) * i) / 10); out.push(a + (b - a) * ease(i / 10)); }
+  return k.interpolate({ inputRange, outputRange: unit ? out.map((v) => `${v}${unit}`) : out, extrapolate: "clamp" });
+}
+const EASE_DOOR = Easing.bezier(0.22, 0.7, 0.24, 1), EASE_LID = Easing.bezier(0.18, 0.67, 0.26, 1), EASE_OUT = Easing.bezier(0, 0, 0.58, 1);
+
+function Scene({ w, h, r, run, closed, locked, reduced }: { w: number; h: number; r: Reward; run: number; closed?: boolean; locked?: boolean; reduced: boolean }) {
+  const k = useRef(new Animated.Value(closed ? 0 : reduced ? T_END : 0)).current;
+  useEffect(() => {
+    if (closed) return;
+    k.setValue(reduced ? T_END : 0);
+    if (reduced) return;
+    const a = Animated.timing(k, { toValue: T_END, duration: T_END, easing: Easing.linear, useNativeDriver: true });
+    a.start();
+    return () => a.stop();
+  }, [run, reduced, closed, k]);
+  const cw = closed ? 125 : Math.min(w * 0.72, 224), chH = cw * 0.866, top = closed ? 16 : 22;
+  const dw = cw * 0.84, dh = chH * 0.86;
+  // the hollow behind the door: a flat-top hexagon from a bar and two squashed diamonds (no clip-path in RN)
+  const rw = cw * 0.72, rh = chH * 0.75, side = rh / Math.SQRT2, kx = (0.48 * rw) / rh;
+  const diamond = (cx: number) => (
+    <View style={{ position: "absolute", left: cx - side / 2, top: (rh - side) / 2, width: side, height: side, backgroundColor: "#6E3419", transform: [{ scaleX: kx }, { rotate: "45deg" }] }} />
+  );
+  const sw = Math.min(w * 0.6, 166), sh = sw * 1.5;
+  const lidH = (sw * 295) / 420, rs = sw * 0.52;
+  const step = (at: number) => k.interpolate({ inputRange: [at - 1, at], outputRange: [0, 1], extrapolate: "clamp" });
+  const parts = giftParts(r);
+  return (
+    <View style={{ height: h, width: w }}>
+      <View style={{ position: "absolute", top, left: (w - cw) / 2, width: cw, height: chH }}>
+        <Image source={ADV.frame} style={{ position: "absolute", left: 0, top: 0, width: cw, height: (cw * 390) / 460 }} resizeMode="contain" />
+        <View style={{ position: "absolute", left: cw * 0.14, top: chH * 0.13, width: rw, height: rh }}>
+          <View style={{ position: "absolute", left: rw * 0.24, width: rw * 0.52, top: 0, height: rh, backgroundColor: "#6E3419" }} />
+          {diamond(rw * 0.24)}
+          {diamond(rw * 0.76)}
+          <View style={{ position: "absolute", left: rw * 0.28, top: rh * 0.3, width: rw * 0.5, height: rh * 0.5, borderRadius: rw, backgroundColor: "#B8652A", opacity: 0.3 }} />
+        </View>
+        <Animated.View style={{
+          position: "absolute", left: cw * 0.08, top: chH * 0.07, width: dw, height: dh, transformOrigin: "7% 46%",
+          opacity: closed ? 1 : k.interpolate({ inputRange: [130 + 590 * 0.76, 720], outputRange: [1, 0.76], extrapolate: "clamp" }),
+          transform: closed ? [] : [{ perspective: 650 }, { rotateY: seg(k, 130, 720, 0, -106, EASE_DOOR, "deg") }, { translateX: seg(k, 130, 720, 0, -0.07 * dw, EASE_DOOR) }],
+        }}>
+          <Image source={ADV.hatch} style={{ width: dw, height: dh }} resizeMode="stretch" />
+          {locked ? <Lock z={21} /> : null}
+        </Animated.View>
+      </View>
+      {closed ? null : (
+        <Animated.View pointerEvents="none" style={{
+          position: "absolute", left: (w - sw) / 2, bottom: h * 0.01, width: sw, height: sh,
+          opacity: seg(k, 620, 1000, 0, 1, EASE_OUT),
+          transform: [{ translateY: seg(k, 620, 1000, -0.13 * sh, 0, EASE_OUT) }, { scale: seg(k, 620, 1000, 0.63, 1, EASE_OUT) }],
+        }}>
+          <Animated.Image source={ADV.giftBase} resizeMode="contain" style={{ position: "absolute", left: 0, top: sh * 0.46875, width: sw, height: (sw * 335) / 420, opacity: step(1080) }} />
+          <Animated.Image source={ADV.giftClosed} resizeMode="contain" style={{
+            position: "absolute", left: sw * 0.127, top: sh * 0.385, width: sw * 0.743, height: (sw * 0.743 * 315) / 300,
+            opacity: k.interpolate({ inputRange: [1000, 1180], outputRange: [1, 0], extrapolate: "clamp" }),
+          }} />
+          <Animated.Image source={ADV.giftLid} resizeMode="contain" style={{
+            position: "absolute", left: 0, top: sh * 0.334635, width: sw, height: lidH, opacity: step(1080),
+            transform: [{ translateY: seg(k, 1080, 1580, 0, -0.53 * lidH, EASE_LID) }, { rotate: seg(k, 1080, 1580, 0, -3, EASE_LID, "deg") }],
+          }} />
+          <Animated.View style={{
+            position: "absolute", left: sw * 0.24, top: sh * 0.55, width: rs, height: rs, alignItems: "center", justifyContent: "center",
+            opacity: seg(k, 1350, 1680, 0, 1, EASE_OUT),
+            transform: [{ translateY: seg(k, 1350, 1680, 0.45 * rs, -0.36 * rs, EASE_OUT) }, { scale: seg(k, 1350, 1680, 0.7, 1, EASE_OUT) }],
+          }}>{parts[0]?.icon(rs)}</Animated.View>
+          <Animated.Image source={ADV.sparkles} resizeMode="contain" style={{
+            position: "absolute", left: -sw * 0.075, top: sh * 0.23, width: sw * 1.15, height: (sw * 1.15 * 410) / 420,
+            opacity: k.interpolate({ inputRange: [1000, 1083, 1241, 1690], outputRange: [0, 0, 0.9, 0], extrapolate: "clamp" }),
+          }} />
+        </Animated.View>
+      )}
+    </View>
+  );
+}
+
+type DlgMode = "open" | "got" | "missed" | "future" | "soon";
+type Dlg = { n: number; mode: DlgMode; run: number; today: boolean } | null;
+
+/** the window modal: the opening for an available window, otherwise what the date holds and how to get it */
+function WindowDialog({ d, s, now, onClose, onOpen, onReplay, onPlay }: {
+  d: NonNullable<Dlg>; s: GameState; now: number; onClose: () => void; onOpen: (n: number) => void; onReplay: () => void; onPlay: () => void;
+}) {
+  const { width: W, height: H } = useWindowDimensions();
+  const ins = useInsets();
+  const reduced = useReduceMotion() ?? false;
+  const [shown, setShown] = useState(d.mode !== "open");
+  const enter = useRef(new Animated.Value(0)).current;
+  useEffect(() => { Animated.timing(enter, { toValue: 1, duration: 200, easing: Easing.out(Easing.cubic), useNativeDriver: true }).start(); }, [enter]);
+  useEffect(() => {
+    if (d.mode !== "open") return setShown(true);
+    setShown(reduced);
+    if (reduced) return;
+    const tm = setTimeout(() => setShown(true), T_SHOWN);
+    return () => clearTimeout(tm);
+  }, [d.mode, d.run, reduced]);
+  const r = ADVENT[d.n - 1];
+  const g = giftText(r);
+  const dw = Math.min(W - 24, 370), sw = dw - 32;
+  const info = d.mode !== "open";
+  const sceneH = d.mode === "open" ? Math.max(208, Math.min(308, H * 0.42)) : 166;
+  const res = d.mode === "open" ? (shown ? { title: g.title, detail: g.detail || t("adv.received"), art: true } : { title: d.today ? t("adv.dayGift") : t("adv.gift"), detail: t("adv.opening"), art: false })
+    : d.mode === "got" ? { title: g.title, detail: g.detail || t("adv.received"), art: true }
+    : d.mode === "missed" ? { title: t("adv.missedOne"), detail: t("adv.catchUp", { n: ADVENT_POLLEN }), art: false }
+    : { title: t("adv.closedT"), detail: d.mode === "future" ? t("adv.future", { n: d.n }) : t("adv.soon"), art: false };
+  const way = d.mode === "missed" ? adventOpenWay(s, d.n, now) : null;
+  const done = (
+    <Press onPress={onClose} accessibilityRole="button" accessibilityLabel={t("adv.done")} style={ui.done}>
+      <Txt style={[F.black, { fontSize: 15, color: "#493018" }]}>{t("adv.done")}</Txt>
+    </Press>
+  );
+  const replayOk = d.today && (d.mode === "got" || d.mode === "open");
+  return (
+    <View style={StyleSheet.absoluteFill}>
+      <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: "rgba(32,19,33,0.6)", opacity: enter }]}>
+        <Pressable style={StyleSheet.absoluteFill} onPress={onClose} accessibilityLabel={t("c.closeWindow")} />
+      </Animated.View>
+      <View pointerEvents="box-none" style={[StyleSheet.absoluteFill, { alignItems: "center", justifyContent: "center", paddingTop: ins.top + 12, paddingBottom: ins.bottom + 12 }]}>
+        <Animated.View accessibilityViewIsModal style={[ui.dlg, { width: dw, maxHeight: H - ins.top - ins.bottom - 24, opacity: enter, transform: [{ scale: enter.interpolate({ inputRange: [0, 1], outputRange: [0.94, 1] }) }] }, info && { backgroundColor: "#362738" }]}>
+          {info ? null : (<>
+            <Image source={ADV.bgNight} style={StyleSheet.absoluteFill} resizeMode="cover" />
+            <View style={[StyleSheet.absoluteFill, { backgroundColor: "rgba(39,28,46,0.72)" }]} />
+          </>)}
+          <ScrollView bounces={false} contentContainerStyle={{ padding: 16, paddingTop: 19 }}>
+            <View style={{ paddingHorizontal: 43, paddingBottom: 4, alignItems: "center" }}>
+              <Txt style={[F.black, { fontSize: 11, lineHeight: 14, color: "#F8DCA0" }]}>{t("adv.date", { n: d.n })}</Txt>
+              <Txt center style={[F.black, { fontSize: 24, lineHeight: 28, marginTop: 4, color: "#FFF2DB" }]}>{t("adv.window", { n: d.n })}</Txt>
+            </View>
+            {d.mode === "got" ? <View style={{ height: 16 }} />
+              : <Scene key={d.mode} w={sw} h={sceneH} r={r} run={d.run} closed={info} locked={d.mode === "future"} reduced={reduced} />}
+            <View style={ui.result} accessibilityLiveRegion="polite">
+              {res.art ? <View style={{ width: 47, height: 42, alignItems: "center", justifyContent: "center" }}>{giftParts(r)[0]?.icon(42)}</View> : null}
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <Txt style={[F.black, { fontSize: 16, lineHeight: 20, color: "#FFF2DB" }]}>{res.title}</Txt>
+                <Txt style={[F.xbold, { fontSize: 12, lineHeight: 16, marginTop: 2, color: "#F2D9C7" }]}>{res.detail}</Txt>
+              </View>
+            </View>
+            <View style={{ marginTop: 12, gap: 8 }}>
+              {d.mode !== "missed" ? done : way === "credit" ? (
+                <GameButton title={t("adv.byRound")} color="green" onPress={() => onOpen(d.n)} label={t("adv.byRound")} />
+              ) : (<>
+                <GameButton title={t("adv.byPollen", { n: ADVENT_POLLEN })} icon={ART.pollen} color={way === "pollen" ? "green" : "white"} disabled={way !== "pollen"}
+                  onPress={() => onOpen(d.n)} label={t("adv.byPollen", { n: ADVENT_POLLEN })} />
+                <GameButton title={t("adv.playFirst")} color="honey" onPress={onPlay} label={t("adv.playFirst")} />
+              </>)}
+              {replayOk ? (
+                <Press onPress={onReplay} disabled={!shown} accessibilityRole="button" accessibilityLabel={t("adv.replay")} style={[ui.replay, { opacity: shown ? 1 : 0 }]}>
+                  <Txt style={[F.xbold, { fontSize: 12, color: "#ECD8DA" }]}>{t("adv.replay")}</Txt>
+                </Press>
+              ) : null}
+            </View>
+          </ScrollView>
+          <Press onPress={onClose} hitSlop={6} accessibilityRole="button" accessibilityLabel={t("c.close")} style={ui.dlgX}>
+            <Image source={ART.close} style={{ width: 16, height: 16, tintColor: "#FFF2D9" }} />
+          </Press>
+        </Animated.View>
+      </View>
+    </View>
+  );
+}
+
+/** the 24 windows; opening goes through onWindow (App commits the state, a window opens once) */
 export function AdventSheet({ visible, s, now, onClose, onWindow, onPlay }: {
   visible: boolean; s: GameState; now: number; onClose: () => void; onWindow: (n: number) => Reward | null; onPlay: () => void;
 }) {
-  const [panel, setPanel] = useState<Panel>(null);
+  const [dlg, setDlg] = useState<Dlg>(null);
+  const dlgRef = useRef<Dlg>(null);
+  dlgRef.current = dlg;
+  const busy = useRef(false);
+  const closeRef = useRef(onClose);
+  closeRef.current = onClose;
+  const { width: W } = useWindowDimensions();
+  const ins = useInsets();
+  useEffect(() => { busy.current = false; }, [s]);
+  useEffect(() => { if (!visible) setDlg(null); }, [visible]);
+  useEffect(() => {
+    if (!visible) return;
+    const sub = addBackListener(() => { if (dlgRef.current) setDlg(null); else closeRef.current(); return true; });
+    return () => sub.remove();
+  }, [visible]);
   const w = winterView(s, now);
-  if (!w) return null;
+  if (!w || !visible) return null;
   const day = today(s, now);
-  const open = (n: number) => { const r = onWindow(n); if (r) setPanel({ kind: "got", n, r }); };
+  const dec = decemberDate(day);
+  const close = () => { setDlg(null); onClose(); };
+  const open = (n: number) => {
+    if (busy.current) return; // a second tap before the new state lands must not open it twice
+    busy.current = true;
+    const r = onWindow(n);
+    if (r) setDlg({ n, mode: "open", run: Date.now(), today: n === dec });
+    else busy.current = false;
+  };
   const tap = (n: number) => {
     const st = adventWindow(w, n, day);
-    if (st === "open" || st === "closed") return;
-    if (st === "future") return setPanel({ kind: "future", n });
-    if (!rewardReady(ADVENT[n - 1])) return setPanel({ kind: "soon", n });
+    if (st === "closed") return;
+    const base = { n, run: 0, today: n === dec };
+    if (st === "open") return setDlg({ ...base, mode: "got" });
+    if (st === "future") return setDlg({ ...base, mode: "future" });
+    if (!rewardReady(ADVENT[n - 1])) return setDlg({ ...base, mode: "soon" });
     if (st === "today") return open(n);
-    setPanel({ kind: "catchup", n });
+    setDlg({ ...base, mode: "missed" });
   };
-  const close = () => { setPanel(null); onClose(); };
+  const pageW = Math.min(W, 440);
+  const cell = (pageW - 20 - 16 - 24) / 5;
+  const titleSize = Math.min(27, Math.max(21, pageW * 0.064));
+  const missed = Array.from({ length: Math.min(dec - 1, ADVENT_DAYS) }, (_, i) => i + 1).filter((n) => adventWindow(w, n, day) === "catchup");
+  const todayLabel = dec > ADVENT_DAYS ? t("adv.until") : w.advent.includes(dec) ? t("adv.todayGot") : t("adv.todayIs", { n: dec });
+  const rows: React.ReactNode[] = [];
+  for (let start = 1; start <= ADVENT_DAYS; start += 6) {
+    rows.push(
+      <View key={`w${start}`} style={ui.week}>
+        {[0, 1, 2, 3, 4].map((i) => <DayTile key={start + i} n={start + i} st={adventWindow(w, start + i, day)} cell={cell} onPress={() => tap(start + i)} />)}
+      </View>,
+      <DayTile key={start + 5} n={start + 5} st={adventWindow(w, start + 5, day)} cell={cell} wide onPress={() => tap(start + 5)} />,
+    );
+  }
   return (
-    <Overlay visible={visible} onClose={close}>
-      <CloseBtn onPress={close} />
-      <Txt v="h2" style={{ paddingRight: 44 }}>{t("adv.title")}</Txt>
-      <Txt v="tiny" color={C.dim} style={{ marginBottom: 8, paddingRight: 44 }}>{t("adv.count", { n: w.advent.length })}</Txt>
-      <Garland opened={w.advent} size={8} />
-      <WinterProgress s={s} now={now} />
-      {panel ? (
-        <View style={styles.panel}>
-          <Txt v="h2" center>{t("adv.got", { n: panel.n })}</Txt>
-          {panel.kind === "got" ? (<>
-            <Image source={ART.adventOpen} style={{ width: 84, height: 96, alignSelf: "center", marginVertical: 8 }} resizeMode="contain" />
-            <GiftLines r={panel.r} />
-            <GameButton title={t("adv.yay")} color="green" style={{ marginTop: 14, alignSelf: "stretch" }} onPress={() => setPanel(null)} label={t("adv.yay")} />
-          </>) : panel.kind === "catchup" ? (() => {
-            const way = adventOpenWay(s, panel.n, now);
-            return (<>
-              <Txt v="small" color={C.dim} center style={{ marginVertical: 10 }}>{t("adv.catchUp", { n: ADVENT_POLLEN })}</Txt>
-              {way === "credit" ? <GameButton title={t("adv.byRound")} color="green" style={{ alignSelf: "stretch" }} onPress={() => open(panel.n)} label={t("adv.byRound")} /> : (<>
-                <GameButton title={t("adv.byPollen", { n: ADVENT_POLLEN })} icon={ART.pollen} color={way === "pollen" ? "green" : "white"} disabled={way !== "pollen"}
-                  style={{ alignSelf: "stretch" }} onPress={() => open(panel.n)} label={t("adv.byPollen", { n: ADVENT_POLLEN })} />
-                <GameButton title={t("adv.playFirst")} color="honey" style={{ marginTop: 8, alignSelf: "stretch" }} onPress={() => { close(); onPlay(); }} label={t("adv.playFirst")} />
-              </>)}
-              <Press onPress={() => setPanel(null)} style={{ alignSelf: "center", padding: 10 }} accessibilityRole="button" accessibilityLabel={t("c.back")}>
-                <Txt v="small" color={C.dim}>{t("c.back")}</Txt>
+    <Modal transparent visible animationType="fade" statusBarTranslucent onRequestClose={() => (dlgRef.current ? setDlg(null) : close())}>
+      <View style={{ flex: 1, backgroundColor: "#F2E8D7" }}>
+        <Image source={isNight() ? ADV.bgNight : ADV.bgDay} style={StyleSheet.absoluteFill} resizeMode="cover" />
+        <View style={[StyleSheet.absoluteFill, { backgroundColor: "rgba(255,241,206,0.28)" }]} />
+        <ScrollView contentContainerStyle={{ width: pageW, alignSelf: "center", paddingHorizontal: 10, paddingTop: Math.max(18, ins.top + 10), paddingBottom: ins.bottom + 38 }}>
+          <View style={ui.mast}>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 7 }}>
+              <Txt accessibilityRole="header" style={[F.black, { flex: 1, fontSize: titleSize, lineHeight: titleSize * 1.15, color: INK }]}>{t("adv.title")}</Txt>
+              <Image source={ADV.star} style={{ width: 31, height: 31 }} resizeMode="contain" />
+              <Press onPress={close} hitSlop={8} accessibilityRole="button" accessibilityLabel={t("c.close")} style={ui.x}>
+                <Image source={ART.close} style={{ width: 14, height: 14, tintColor: MUTED }} />
               </Press>
-            </>);
-          })() : (<>
-            <Txt v="small" color={C.dim} center style={{ marginVertical: 10 }}>{panel.kind === "future" ? t("adv.future", { n: panel.n }) : t("adv.soon")}</Txt>
-            <GameButton title={t("c.back")} color="white" style={{ alignSelf: "stretch" }} onPress={() => setPanel(null)} label={t("c.back")} />
-          </>)}
-        </View>
-      ) : (
-        <View style={styles.grid}>
-          {Array.from({ length: ADVENT_DAYS }, (_, i) => {
-            const n = i + 1, st = adventWindow(w, n, day);
-            const art = st === "open" ? ART.adventOpen : ART.adventClosed;
-            const cell = (
-              <Press key={n} onPress={() => tap(n)} scaleTo={0.92} style={[styles.win, st === "today" && styles.winToday]}
-                accessibilityRole="button" accessibilityLabel={t("adv.window", { n })} accessibilityState={{ disabled: st === "open" || st === "closed" }}>
-                <Image source={art} style={{ width: 52, height: 58, opacity: st === "future" || st === "closed" ? 0.4 : st === "catchup" ? 0.8 : st === "open" ? 0.6 : 1 }} resizeMode="contain" />
-                {st === "open" ? <Image source={ART.check} style={styles.check} /> : null}
-                <View style={[styles.num, st === "today" && styles.numToday, st === "open" && styles.numOpen]}>
-                  <Txt v="tiny" color={st === "today" ? "#fff" : C.text} style={[F.black, { fontSize: 11, lineHeight: 14 }]}>{n}</Txt>
+            </View>
+            <View style={{ flexDirection: "row", justifyContent: "space-between", gap: 10, marginTop: 10 }}>
+              <Txt style={[F.black, ui.small, { color: MUTED }]}>{t("adv.dates")}</Txt>
+              <Txt style={[F.black, ui.small, { color: "#855221" }]}>{t("adv.opened", { n: w.advent.length })}</Txt>
+            </View>
+            <View style={ui.bar} accessibilityLabel={t("adv.label", { n: w.advent.length })}>
+              <View style={[ui.barFill, { width: `${(w.advent.length / ADVENT_DAYS) * 100}%` }]} />
+            </View>
+          </View>
+          <View style={ui.cal}>
+            <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 7, paddingHorizontal: 6, paddingTop: 2, paddingBottom: 10 }}>
+              <Txt style={[F.black, { fontSize: 21, lineHeight: 25, color: INK }]}>{t("adv.month")}</Txt>
+              <Txt numberOfLines={1} style={[F.black, { flexShrink: 1, fontSize: 10.5, lineHeight: 13, color: "#785631", textAlign: "right" }]}>{todayLabel}</Txt>
+            </View>
+            <View style={{ gap: 7 }}>{rows}</View>
+            {missed.length ? (
+              <View style={ui.catchup}>
+                <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "baseline", flexWrap: "wrap", columnGap: 8, rowGap: 2, marginBottom: 9 }}>
+                  <Txt style={[F.black, { fontSize: 15, lineHeight: 19, color: INK }]}>{t("adv.missedT")}</Txt>
+                  <Txt style={[F.black, { fontSize: 11, lineHeight: 14, color: MUTED }]}>{t("adv.until")}</Txt>
                 </View>
-              </Press>
-            );
-            return st === "today" ? <Bobbing key={n} amp={3}>{cell}</Bobbing> : cell;
-          })}
-        </View>
-      )}
-    </Overlay>
+                <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 7 }}>
+                  {missed.map((n) => (
+                    <Press key={n} onPress={() => tap(n)} scaleTo={0.97} haptic={false} accessibilityRole="button" accessibilityLabel={`${t("adv.missedOne")} ${n}`}
+                      style={[ui.missBtn, { width: (pageW - 20 - 16 - 10 - 14) / 3 }]}>
+                      <Txt style={[F.black, { fontSize: 15, color: "#684382" }]}>↻</Txt>
+                      <Txt style={[F.black, { fontSize: 13, color: "#684382" }]}>{t("adv.dateShort", { n })}</Txt>
+                    </Press>
+                  ))}
+                </View>
+              </View>
+            ) : null}
+          </View>
+        </ScrollView>
+        {dlg ? (
+          <WindowDialog key={`${dlg.n}-${dlg.mode}-${dlg.run}`} d={dlg} s={s} now={now} onClose={() => setDlg(null)} onOpen={open}
+            onReplay={() => setDlg({ ...dlg, mode: "open", run: Date.now() })} onPlay={() => { close(); onPlay(); }} />
+        ) : null}
+      </View>
+    </Modal>
   );
 }
+
+const ui = StyleSheet.create({
+  mast: { paddingTop: 14, paddingHorizontal: 16, paddingBottom: 15, borderRadius: 20, backgroundColor: "#FFF8E8", ...shadow, shadowOpacity: 0.09 },
+  x: { width: 34, height: 34, borderRadius: 17, backgroundColor: "#F6E7CB", alignItems: "center", justifyContent: "center" },
+  small: { fontSize: 12, lineHeight: 15 },
+  bar: { height: 7, borderRadius: 9, marginTop: 8, backgroundColor: "#EFDFBF", overflow: "hidden" },
+  barFill: { height: 7, borderRadius: 9, backgroundColor: "#F0A83A" },
+  cal: { marginTop: 15, paddingTop: 13, paddingHorizontal: 8, paddingBottom: 12, borderRadius: 20, backgroundColor: "#FFF9EB", ...shadow, shadowOpacity: 0.14 },
+  week: { flexDirection: "row", gap: 6 },
+  day: { minHeight: 76, paddingTop: 6, paddingHorizontal: 2, paddingBottom: 8, borderWidth: 1, borderRadius: 10, alignItems: "center", justifyContent: "flex-end", overflow: "hidden" },
+  dayNum: { position: "absolute", top: 6, left: 7, fontSize: 13, lineHeight: 16 },
+  mark: { position: "absolute", top: 5, right: 6, fontSize: 11, lineHeight: 14 },
+  markWide: { position: "absolute", top: 9, right: 12, fontSize: 13, lineHeight: 16 },
+  feat: { minHeight: 78, flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 7, paddingLeft: 14, paddingRight: 32, borderWidth: 1, borderRadius: 13 },
+  catchup: { marginTop: 14, paddingTop: 13, paddingHorizontal: 5, paddingBottom: 2, borderTopWidth: 1, borderTopColor: "#EDDFC5" },
+  missBtn: { minHeight: 48, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, paddingHorizontal: 6, borderRadius: 12, backgroundColor: "#F1E7F5" },
+  dlg: { borderRadius: 23, borderWidth: 1, borderColor: "#765842", overflow: "hidden", backgroundColor: "#291C2E" },
+  dlgX: { position: "absolute", top: 10, right: 10, width: 44, height: 44, borderRadius: 11, borderWidth: 1, borderColor: "rgba(255,255,255,0.28)", backgroundColor: "#392735", alignItems: "center", justifyContent: "center" },
+  result: { flexDirection: "row", alignItems: "center", gap: 11, minHeight: 65, paddingVertical: 9, paddingHorizontal: 11, borderRadius: 13, backgroundColor: "#392A42" },
+  done: { minHeight: 44, borderRadius: 13, backgroundColor: "#FFC474", alignItems: "center", justifyContent: "center" },
+  replay: { minHeight: 44, alignSelf: "center", paddingHorizontal: 12, alignItems: "center", justifyContent: "center" },
+});
 
 /** one reward as a small picture + a short line (track rows) */
 function RewardMini({ r }: { r: Reward }) {

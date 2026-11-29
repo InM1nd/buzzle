@@ -9,7 +9,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Animated, Easing, Image, StyleSheet, Text, View } from "react-native";
 import { t, tx } from "../i18n";
-import { Board, CAP, Cup, complete, isWon, levelAt, pour, shape, stars } from "../logic/cocoaSort";
+import { Board, CAP, Cup, TRAY, complete, isWon, levelAt, pour, shape, stars, twists } from "../logic/cocoaSort";
 import { addBackListener } from "../platform/back";
 import { useInsets } from "../platform/insets";
 import { ART } from "../ui/art";
@@ -32,8 +32,9 @@ const TOPPER = [
   require("../../assets/art/cocoa/topper_marshmallow.webp"), require("../../assets/art/cocoa/topper_cinnamon.webp"),
   require("../../assets/art/cocoa/topper_mint.webp"), require("../../assets/art/cocoa/topper_berries.webp"), require("../../assets/art/cocoa/topper_honeycomb.webp"),
 ];
-/** drink colours (the first five from vessel_layout.json) */
-const DRINK = ["#824529", "#F3AA24", "#659E57", "#B94769", "#F4DCA7", "#9C2F3C", "#5B5BB0"];
+/** drink colours (the first five from vessel_layout.json). No glyphs, so the closest pair must still read with
+ *  deuteranopia / protanopia: blue tea (was hibiscus #9C2F3C, next to cocoa) keeps the worst pair at ΔE ≈ 21 */
+const DRINK = ["#824529", "#F3AA24", "#659E57", "#B94769", "#F4DCA7", "#5FB7E5", "#5B5BB0"];
 const FOAM = "#FFFFFF"; // whipped cream: whiter than honey milk, with a grey "?"
 const mixHex = (a: string, b: string, w: number) => {
   const c = (h: string, k: number) => parseInt(h.slice(1 + 2 * k, 3 + 2 * k), 16);
@@ -49,37 +50,48 @@ const LIFT = 16; // a picked mug rises this much; the pour starts from there
 interface Play { board: Board; par: number; moves: number; undos: number; added: boolean; history: { board: Board; moves: number }[] }
 const fresh = (n: number): Play => { const { n: _n, par, colors: _c, ...board } = levelAt(n); return { board, par, moves: 0, undos: UNDOS, added: false, history: [] }; };
 /** the first level of each twist explains it once */
-const INTRO: Record<number, "cs.newOrders" | "cs.newFoam" | "cs.newIce"> = { 2: "cs.newOrders", 4: "cs.newFoam", 8: "cs.newIce" };
+const TWIST_CARD = { orders: "cs.newOrders", recipes: "cs.newRecipe", foam: "cs.newFoam", ice: "cs.newIce", oneEmpty: "cs.newOneEmpty" } as const;
+const INTRO: Record<number, string> = {};
+{
+  const seen = new Set<string>();
+  for (let n = 0; n < 120; n++) {
+    const tw = twists(shape(n));
+    for (const k of Object.keys(TWIST_CARD) as (keyof typeof TWIST_CARD)[]) if (tw[k] && !seen.has(k)) { seen.add(k); INTRO[n] = TWIST_CARD[k]; }
+  }
+}
 
 /** no legal pour at all (ice may still melt only by pouring, so a frozen board with no pours is stuck too) */
-const stuck = (b: Board) => !b.cups.some((_, f) => b.cups.some((__, to) => pour(b, f, to)));
+const stuck = (b: Board) => !b.cups.some((_, f) => [TRAY, ...b.cups.keys()].some((to) => pour(b, f, to)));
 
-interface Geo { cw: number; ch: number; pos: { x: number; y: number }[]; shelves: { y: number; x: number; w: number }[]; h: number; w: number }
+interface Geo { cw: number; ch: number; pos: { x: number; y: number }[]; shelves: { y: number; x: number; w: number }[]; h: number; w: number; tray: { x: number; y: number } | null }
 /** vessel_layout.json (1024 space): liquid box x 234–716, fill 165–898, the mug stands on y 969, topping anchor (473, 142),
  *  rim centre y 111, pour spouts (230 | 714, 114) */
 const V = {
   x0: 234 / 1024, x1: 716 / 1024, top: 165 / 1024, bottom: 898 / 1024, foot: 969 / 1024, topX: 473 / 1024, topY: 142 / 1024,
   rimY: 111 / 1024, spL: 230 / 1024, spR: 714 / 1024, spY: 114 / 1024,
 };
-/** mugs in rows of 3 or 4 on shelves, centred; a mug cell is square (the image has transparent margins) */
-function layout(n: number, W: number, maxH: number): Geo {
+/** mugs in rows of 3 or 4 on shelves, centred; a mug cell is square (the image has transparent margins).
+ *  With orders, Zhuzha's counter (her mug in the middle) is the top row. */
+function layout(n: number, W: number, maxH: number, withTray: boolean): Geo {
   const cols = n <= 3 ? n : n <= 6 ? 3 : n === 9 ? 3 : 4;
-  const rows = Math.ceil(n / cols);
+  const rows = Math.ceil(n / cols) + (withTray ? 1 : 0);
+  const r0 = withTray ? 1 : 0;
   const gap = 2;
   let cw = Math.min(124, (W - gap * (cols + 1)) / cols);
   cw = Math.min(cw, maxH / rows - 10);
   const ch = cw, rowH = ch + 10;
   const shelfH = Math.min((W - 16) / 4, ch * 0.42);
   const pos: Geo["pos"] = [], shelves: Geo["shelves"] = [];
-  for (let r = 0; r < rows; r++) {
-    const inRow = Math.min(cols, n - r * cols);
+  if (withTray) shelves.push({ y: 14 + ch * V.foot - shelfH * 0.35, x: W * 0.22, w: W * 0.56 });
+  for (let r = r0; r < rows; r++) {
+    const inRow = Math.min(cols, n - (r - r0) * cols);
     const rowW = inRow * cw + (inRow - 1) * gap;
     const x0 = (W - rowW) / 2;
     for (let c = 0; c < inRow; c++) pos.push({ x: x0 + c * (cw + gap), y: r * rowH + 14 });
     // the plank top (35% of the shelf picture, ui_layout cupBaselineY) under the mugs' foot
     shelves.push({ y: r * rowH + 14 + ch * V.foot - shelfH * 0.35, x: 8, w: W - 16 });
   }
-  return { cw, ch, pos, shelves, h: rows * rowH + 14, w: W };
+  return { cw, ch, pos, shelves, h: rows * rowH + 14, w: W, tray: withTray ? { x: (W - cw) / 2, y: 14 } : null };
 }
 
 /** liquid box inside a mug cell of size w × h (square) */
@@ -158,9 +170,11 @@ function Glass({ w, h, children }: { w: number; h: number; children?: React.Reac
 }
 
 /** a mug on the shelf. `extra` is a block of drink being poured in (animated height). */
-function Mug({ cup, hidden, ice, w, h, selected, extra, onPress, index, shake }: {
+function Mug({ cup, hidden, ice, w, h, selected, extra, onPress, index, shake, want, label }: {
   cup: Cup; hidden: number; ice: number; w: number; h: number; selected: boolean; index: number; shake: number;
   extra?: { color: number; h: Animated.AnimatedInterpolation<number> | Animated.Value }; onPress: () => void;
+  /** Zhuzha's mug: the order it waits for, drawn faintly under what's already in */
+  want?: Cup; label?: string;
 }) {
   const i = inner(w, h);
   const done = complete(cup);
@@ -185,9 +199,10 @@ function Mug({ cup, hidden, ice, w, h, selected, extra, onPress, index, shake }:
   const hop = pop.interpolate({ inputRange: [0, 0.35, 0.7, 1], outputRange: [0, -10, 0, 0], extrapolate: "clamp" });
   const a11y = cup.length ? cup.map((c, k) => (k < hidden ? t("cs.hidden") : tx(`cs.d${c}`))).join(", ") : t("cs.empty");
   return (
-    <Press onPress={onPress} scaleTo={0.97} haptic={false} accessibilityRole="button" accessibilityLabel={t("cs.mugA11y", { i: index + 1, layers: a11y })} accessibilityState={{ selected }}>
+    <Press onPress={onPress} scaleTo={0.97} haptic={false} accessibilityRole="button" accessibilityLabel={label ?? t("cs.mugA11y", { i: index + 1, layers: a11y })} accessibilityState={{ selected }}>
       <Animated.View style={{ transform: [{ translateX: shakeX }, { translateY: Animated.add(lift, hop) }] }}>
         <Glass w={w} h={h}>
+          {want ? <View style={[StyleSheet.absoluteFill, { opacity: 0.42 }]}><Liquid cup={want} hidden={0} u={i.u} W={w - i.left - i.right} /></View> : null}
           <Liquid cup={cup} hidden={hidden} u={i.u} W={w - i.left - i.right} extra={extra} />
           {ice > 0 ? (
             <View style={[StyleSheet.absoluteFill, { backgroundColor: "rgba(200,232,255,0.62)", alignItems: "center", justifyContent: "center" }]}>
@@ -243,7 +258,8 @@ export default function CocoaSortScreen({ level, onWin, onExit, flakes }: { leve
   useEffect(() => { const sub = addBackListener(() => { leave(); return true; }); return () => sub.remove(); }, [leave]);
 
   const board = play?.board;
-  const geo = useMemo(() => (board && size.w ? layout(board.cups.length, size.w, size.h) : null), [board, size]);
+  const hasOrders = n !== null && shape(n).orders.length > 0;
+  const geo = useMemo(() => (board && size.w ? layout(board.cups.length, size.w, size.h, hasOrders) : null), [board, size, hasOrders]);
 
   const finishPour = useCallback((pr: Pouring) => {
     setPlay((pl) => pl && { ...pl, board: pr.after, moves: pl.moves + 1, history: [...pl.history, { board: pr.before, moves: pl.moves }] });
@@ -263,14 +279,18 @@ export default function CocoaSortScreen({ level, onWin, onExit, flakes }: { leve
   const choose = (i: number) => {
     if (!play || pouring || isWon(play.board)) return;
     const b = play.board;
-    if (b.ice[i] > 0) { hError(); shakeMug(i); setMsg(t("cs.hintIce", { n: b.ice[i] })); return; }
+    if (i !== TRAY && b.ice[i] > 0) { hError(); shakeMug(i); setMsg(t("cs.hintIce", { n: b.ice[i] })); return; }
+    const need = b.orders[0]?.[b.recipe.length];
     if (sel === null) {
+      if (i === TRAY) { setMsg(b.orders.length ? t("cs.hintTray", { d: tx(`cs.d${need}`) }) : t("cs.ordersDone")); return; }
       if (!b.cups[i].length) { setMsg(t("cs.hintPick")); return; }
-      if (complete(b.cups[i])) { setMsg(t("cs.hintDone")); return; }
+      // a finished drink stays on the shelf, but Zhuzha may still want it
+      if (complete(b.cups[i]) && !pour(b, i, TRAY)) { setMsg(t("cs.hintDone")); return; }
       hLight(); setSel(i); setMsg(t("cs.hintTarget")); return;
     }
     if (sel === i) { setSel(null); setMsg(t("cs.hintPick")); return; }
     const m = pour(b, sel, i);
+    if (!m && i === TRAY) { hError(); shakeMug(TRAY); setMsg(b.orders.length ? t("cs.hintRecipe", { d: tx(`cs.d${need}`) }) : t("cs.ordersDone")); return; }
     if (!m) {
       // tapping another pourable mug switches the selection
       if (b.cups[i].length && !complete(b.cups[i])) { hLight(); setSel(i); setMsg(t("cs.hintTarget")); return; }
@@ -344,23 +364,6 @@ export default function CocoaSortScreen({ level, onWin, onExit, flakes }: { leve
           </View>
         </View>
 
-        {/* Zhuzha's order ticket */}
-        {shape(n).orders ? (
-          <View style={ui.order}>
-            <Mascot size={40} />
-            <View style={{ flex: 1 }}>
-              <Txt v="tiny" color={C.dim}>{t("cs.order")}</Txt>
-              {board.orders.length ? (
-                <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-                  <View style={[styles.dot, { backgroundColor: DRINK[board.orders[0]] }]} />
-                  <Txt v="h3" style={{ fontSize: 14 }}>{tx(`cs.d${board.orders[0]}`)}</Txt>
-                  {board.orders.length > 1 ? <Txt v="tiny" color={C.dim}>{` +${board.orders.length - 1}`}</Txt> : null}
-                </View>
-              ) : <Txt v="h3" style={{ fontSize: 14 }} color={C.greenDark}>{t("cs.ordersDone")}</Txt>}
-            </View>
-          </View>
-        ) : null}
-
         {/* shelves with mugs */}
         <View style={{ flex: 1, justifyContent: "center" }} onLayout={(e) => setSize({ w: e.nativeEvent.layout.width, h: e.nativeEvent.layout.height })}>
           {geo ? (
@@ -381,6 +384,24 @@ export default function CocoaSortScreen({ level, onWin, onExit, flakes }: { leve
                   </View>
                 );
               })}
+              {geo.tray ? (() => {
+                const pr = pouring;
+                const shown = pr ? pr.before : board;
+                const extra = pr && pr.to === TRAY ? { color: pr.color, h: p.interpolate({ inputRange: [0, 1.08, 1.95, 3], outputRange: [0, 0, pr.count * inner(geo.cw, geo.ch).u, pr.count * inner(geo.cw, geo.ch).u], extrapolate: "clamp" }) } : undefined;
+                const want = shown.orders[0];
+                const ms = Math.min(56, geo.cw * 0.62);
+                return (
+                  <>
+                    <View pointerEvents="none" style={{ position: "absolute", left: geo.tray.x - ms - 4, top: geo.tray.y + geo.ch * 0.5 - ms / 2 }}><Mascot size={ms} /></View>
+                    <View style={{ position: "absolute", left: geo.tray.x, top: geo.tray.y }}>
+                      <Mug cup={shown.recipe} hidden={0} ice={0} w={geo.cw} h={geo.ch} index={TRAY} selected={false} extra={extra} want={want}
+                        onPress={() => choose(TRAY)} shake={shk.i === TRAY ? shk.n : 0}
+                        label={want ? t("cs.trayA11y", { want: want.map((c) => tx(`cs.d${c}`)).join(", "), have: shown.recipe.length }) : t("cs.ordersDone")} />
+                    </View>
+                    <OrderList orders={shown.orders} recipe={shown.recipe} total={shape(n).orders.length} left={geo.tray.x + geo.cw + 4} top={geo.tray.y + geo.ch * 0.2} />
+                  </>
+                );
+              })() : null}
               {pouring ? <Flying pr={pouring} geo={geo} p={p} /> : null}
             </View>
           ) : null}
@@ -455,7 +476,7 @@ const STEPS = 20; // keyframes per phase
 function usePourTrack(pr: Pouring, geo: Geo) {
   return useMemo(() => {
     const s = geo.cw; // a mug cell is square
-    const src = geo.pos[pr.from], dst = geo.pos[pr.to];
+    const src = geo.pos[pr.from], dst = pr.to === TRAY ? geo.tray! : geo.pos[pr.to];
     const i = inner(s, s);
     const hw = (s * (V.x1 - V.x0)) / 2, hh = (CAP * i.u) / 2; // the liquid box, centred on its own centre
     const W = 2 * hw;
@@ -507,7 +528,7 @@ function usePourTrack(pr: Pouring, geo: Geo) {
       return { x: from.x + (to.x - from.x) * e, y: from.y + (to.y - from.y) * e - arc * Math.sin(Math.PI * e) };
     };
     // the target: its new block grows a moment after the stream starts; surface in board coordinates
-    const nTo = pr.before.cups[pr.to].length;
+    const nTo = pr.to === TRAY ? pr.before.recipe.length : pr.before.cups[pr.to].length;
     const fillAt = (q: number) => pr.count * i.u * span(1.08, 1.95, q);
     const surface = (q: number) => dst.y + s - i.bottom - nTo * i.u - fillAt(q);
 
@@ -589,6 +610,27 @@ function Flying({ pr, geo, p }: { pr: Pouring; geo: Geo; p: Animated.Value }) {
   );
 }
 
+/** Zhuzha's orders beside her mug: "Order 1 / 2" and every order still to come as a small layered column (bottom → top);
+ *  the current one shows what's poured already, the rest of it faded */
+function OrderList({ orders, recipe, total, left, top }: { orders: Cup[]; recipe: Cup; total: number; left: number; top: number }) {
+  return (
+    <View pointerEvents="none" style={[ui.chip, { position: "absolute", left, top, paddingHorizontal: 8, paddingVertical: 5, gap: 4, alignItems: "flex-start" }]}>
+      <Txt v="tiny" style={{ fontWeight: "900" }} color={orders.length ? C.text : C.greenDark}>{orders.length ? t("cs.orderN", { i: total - orders.length + 1, n: total }) : t("cs.ordersDone")}</Txt>
+      {orders.length ? (
+        <View style={{ flexDirection: "row", gap: 5, alignItems: "flex-end" }}>
+          {orders.slice(0, 3).map((o, j) => (
+            <View key={j} style={{ width: j ? 10 : 14, borderRadius: 3, overflow: "hidden", borderWidth: 1.5, borderColor: j ? C.line : C.honeyDeep }}>
+              {o.map((c, k) => ({ c, k })).reverse().map(({ c, k }) => (
+                <View key={k} style={{ height: j ? 5 : 7, backgroundColor: DRINK[c], opacity: j || k < recipe.length ? 1 : 0.45 }} />
+              ))}
+            </View>
+          ))}
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
 /** a tool card (undo / one more mug), the puzzle's dock card */
 function Tool({ icon, title, sub, color, label, off, onPress }: { icon: number; title: string; sub: string; color: string; label: string; off: boolean; onPress: () => void }) {
   return (
@@ -602,9 +644,6 @@ function Tool({ icon, title, sub, color, label, off, onPress }: { icon: number; 
   );
 }
 
-const styles = StyleSheet.create({
-  dot: { width: 20, height: 20, borderRadius: 6, alignItems: "center", justifyContent: "center" },
-});
 /** the puzzle's panels and cards (GameScreen styles), themed for the Midnight look */
 const ui = themed(() => StyleSheet.create({
   hud: { backgroundColor: K.bg("rgba(255,250,238,0.95)"), borderRadius: 24, padding: 8, paddingBottom: 8, borderWidth: 2, borderColor: K.bd("rgba(255,255,255,0.9)"), ...shadow },
@@ -612,7 +651,6 @@ const ui = themed(() => StyleSheet.create({
   iconBtn: { width: 42, height: 42, borderRadius: 21, backgroundColor: K.bg("#FFF0D2"), alignItems: "center", justifyContent: "center" },
   moves: { width: 56, height: 48, borderRadius: 16, backgroundColor: C.honeyDeep, alignItems: "center", justifyContent: "center" },
   starRow: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, marginTop: 6 },
-  order: { flexDirection: "row", alignItems: "center", gap: 8, marginTop: 8, alignSelf: "center", paddingVertical: 4, paddingRight: 14, paddingLeft: 6, borderRadius: 18, backgroundColor: K.bg("#fff"), borderWidth: 2, borderColor: C.line, minWidth: 200, ...shadow },
   chip: { backgroundColor: K.bg("#fff"), borderRadius: 14, paddingHorizontal: 14, paddingVertical: 6, maxWidth: "100%", ...shadow, ...(isNight() ? { borderWidth: 1.5, borderColor: C.cardEdge } : null) },
   dock: { flexDirection: "row", gap: 10 },
   dockCard: { flex: 1, flexDirection: "row", alignItems: "center", gap: 8, backgroundColor: K.bg("#fff"), borderRadius: 18, borderWidth: 2, borderColor: C.line, paddingHorizontal: 10, paddingVertical: 8, minHeight: 56 },

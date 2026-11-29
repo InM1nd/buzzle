@@ -975,6 +975,8 @@ export function adventTodayDue(s: GameState, now: number): boolean {
 /** the winter mini-game opens with the advent invitation (20 Dec) and stays until the end of winter */
 export const cocoaOpen = (s: GameState, now: number) => { const d = today(s, now); return !!winterId(d) && !(decemberDate(d) >= 1 && decemberDate(d) < COCOA_FROM); };
 export const COCOA_FROM = 20;
+/** off in 1.7.0: «Какао-сорт» ships with recipes and the new difficulty curve in 1.7.1; dev builds show it anyway */
+export const COCOA_LIVE = false;
 /** snowflakes for a solved level: one per star */
 export const cocoaFlakes = (stars: number) => stars;
 /** a level solved: snowflakes (in winter) and the next level; a stale level (already counted) changes nothing */

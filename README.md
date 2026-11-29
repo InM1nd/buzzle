@@ -7,10 +7,10 @@ while the app is closed, tend a small flower garden, and earn more by solving a 
 There is no account, no ads and nothing to buy. Progress is stored on the device (and in Telegram CloudStorage when
 played in Telegram). The game is available in English, Ukrainian and Russian.
 
-Current version: **1.6.0** (versionCode 27), "Pumpkin Night": a Halloween event, the Night Flight mini-game and
-seasonal backdrops.
+Current version: **1.7.0** (versionCode 38), "Winter Hive": winter backdrops, the advent calendar, the snow bee Flurry,
+the New Year track and smoother play on iPhone and in Telegram (1.6.2 is included).
 
-**Download:** [Buzzle-v1.6.0.apk](https://github.com/InM1nd/buzzle/releases/download/v1.6.0/Buzzle-v1.6.0.apk) from the
+**Download:** [Buzzle-v1.7.0.apk](https://github.com/InM1nd/buzzle/releases/download/v1.7.0/Buzzle-v1.7.0.apk) from the
 [latest release](https://github.com/InM1nd/buzzle/releases/latest) (Android, arm64; installs over 1.5.x and 1.4.x with the same
 signing key and updates itself from Settings). **Play in Telegram:** [@Buzzle_game_bot](https://t.me/Buzzle_game_bot),
 or in a browser: https://inm1nd.github.io/buzzle/

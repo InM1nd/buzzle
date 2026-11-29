@@ -32,10 +32,8 @@ const TOPPER = [
   require("../../assets/art/cocoa/topper_marshmallow.webp"), require("../../assets/art/cocoa/topper_cinnamon.webp"),
   require("../../assets/art/cocoa/topper_mint.webp"), require("../../assets/art/cocoa/topper_berries.webp"), require("../../assets/art/cocoa/topper_honeycomb.webp"),
 ];
-/** drink colours (the first five from vessel_layout.json) + a glyph per drink, so the layers read without colour too */
+/** drink colours (the first five from vessel_layout.json) */
 const DRINK = ["#824529", "#F3AA24", "#659E57", "#B94769", "#F4DCA7", "#9C2F3C", "#5B5BB0"];
-const GLYPH = ["●", "◆", "♣", "♥", "✿", "▲", "★"];
-const GLYPH_ON = ["#FFE9D2", "#5A3200", "#E6FFE9", "#FFE3EC", "#8A5A2B", "#FFE0E0", "#E6E6FF"];
 const FOAM = "#FFFFFF"; // whipped cream: whiter than honey milk, with a grey "?"
 const mixHex = (a: string, b: string, w: number) => {
   const c = (h: string, k: number) => parseInt(h.slice(1 + 2 * k, 3 + 2 * k), 16);
@@ -123,13 +121,11 @@ function Liquid({ cup, hidden, u, W, extra }: { cup: Cup; hidden: number; u: num
     <View style={StyleSheet.absoluteFill}>
       {cup.map((c, k) => (
         <View key={k} style={{ position: "absolute", left: 0, right: 0, top: y(k + 1), height: u, backgroundColor: paint(c, k < hidden), alignItems: "center", justifyContent: "center" }}>
-          <Text style={[F.black, { fontSize: 13, color: k < hidden ? "#9A8F86" : GLYPH_ON[c], opacity: 0.85 }]}>{k < hidden ? "?" : GLYPH[c]}</Text>
+          {k < hidden ? <Text style={[F.black, { fontSize: 13, color: "#9A8F86", opacity: 0.85 }]}>?</Text> : null}
         </View>
       ))}
       {extra ? (
-        <Animated.View style={{ position: "absolute", left: 0, right: 0, top, height: extra.h, backgroundColor: DRINK[extra.color], alignItems: "center", justifyContent: "center", overflow: "hidden" }}>
-          <Text style={[F.black, { fontSize: 13, color: GLYPH_ON[extra.color], opacity: 0.85 }]}>{GLYPH[extra.color]}</Text>
-        </Animated.View>
+        <Animated.View style={{ position: "absolute", left: 0, right: 0, top, height: extra.h, backgroundColor: DRINK[extra.color] }} />
       ) : null}
       {/* seams: the upper drink bulges a little into the lower one, with a light line */}
       {cup.slice(1).map((c, j) => (
@@ -356,7 +352,7 @@ export default function CocoaSortScreen({ level, onWin, onExit, flakes }: { leve
               <Txt v="tiny" color={C.dim}>{t("cs.order")}</Txt>
               {board.orders.length ? (
                 <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-                  <View style={[styles.dot, { backgroundColor: DRINK[board.orders[0]] }]}><Text style={[F.black, { fontSize: 11, color: GLYPH_ON[board.orders[0]] }]}>{GLYPH[board.orders[0]]}</Text></View>
+                  <View style={[styles.dot, { backgroundColor: DRINK[board.orders[0]] }]} />
                   <Txt v="h3" style={{ fontSize: 14 }}>{tx(`cs.d${board.orders[0]}`)}</Txt>
                   {board.orders.length > 1 ? <Txt v="tiny" color={C.dim}>{` +${board.orders.length - 1}`}</Txt> : null}
                 </View>

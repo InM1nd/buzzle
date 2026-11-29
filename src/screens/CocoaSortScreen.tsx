@@ -202,7 +202,10 @@ function Mug({ cup, hidden, ice, w, h, selected, extra, onPress, index, shake, w
     <Press onPress={onPress} scaleTo={0.97} haptic={false} accessibilityRole="button" accessibilityLabel={label ?? t("cs.mugA11y", { i: index + 1, layers: a11y })} accessibilityState={{ selected }}>
       <Animated.View style={{ transform: [{ translateX: shakeX }, { translateY: Animated.add(lift, hop) }] }}>
         <Glass w={w} h={h}>
-          {want ? <View style={[StyleSheet.absoluteFill, { opacity: 0.42 }]}><Liquid cup={want} hidden={0} u={i.u} W={w - i.left - i.right} /></View> : null}
+          {/* the layers still to pour: the drink's colour in a dashed white frame, readable on day and night backdrops */}
+          {want ? want.map((c, k) => (k < cup.length ? null : (
+            <View key={`g${k}`} style={{ position: "absolute", left: 2, right: 2, top: (CAP - k - 1) * i.u + 1, height: i.u - 2, borderRadius: 4, backgroundColor: DRINK[c], opacity: 0.62, borderWidth: 1.5, borderStyle: "dashed", borderColor: "#FFFFFF" }} />
+          ))) : null}
           <Liquid cup={cup} hidden={hidden} u={i.u} W={w - i.left - i.right} extra={extra} />
           {ice > 0 ? (
             <View style={[StyleSheet.absoluteFill, { backgroundColor: "rgba(200,232,255,0.62)", alignItems: "center", justifyContent: "center" }]}>
@@ -619,9 +622,9 @@ function OrderList({ orders, recipe, total, left, top }: { orders: Cup[]; recipe
       {orders.length ? (
         <View style={{ flexDirection: "row", gap: 5, alignItems: "flex-end" }}>
           {orders.slice(0, 3).map((o, j) => (
-            <View key={j} style={{ width: j ? 10 : 14, borderRadius: 3, overflow: "hidden", borderWidth: 1.5, borderColor: j ? C.line : C.honeyDeep }}>
+            <View key={j} style={{ width: j ? 11 : 20, borderRadius: 4, overflow: "hidden", borderWidth: 1.5, borderColor: j ? C.line : C.honeyDeep }}>
               {o.map((c, k) => ({ c, k })).reverse().map(({ c, k }) => (
-                <View key={k} style={{ height: j ? 5 : 7, backgroundColor: DRINK[c], opacity: j || k < recipe.length ? 1 : 0.45 }} />
+                <View key={k} style={{ height: j ? 6 : 10, backgroundColor: DRINK[c], opacity: j || k < recipe.length ? 1 : 0.55 }} />
               ))}
             </View>
           ))}

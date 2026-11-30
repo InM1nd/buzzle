@@ -1,7 +1,7 @@
 import { t } from "../i18n";
 import { colorName } from "../logic/bees";
 import React, { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { Animated, Easing, Image, PanResponder, StyleSheet, Text, useWindowDimensions, View, ViewStyle } from "react-native";
+import { Animated, Easing, Image, ImageSourcePropType, PanResponder, StyleSheet, Text, useWindowDimensions, View, ViewStyle } from "react-native";
 import { useInsets } from "../platform/insets";
 import { addBackListener } from "../platform/back";
 import {
@@ -208,6 +208,20 @@ function ChainChip({ store, given, bombAt }: { store: PathStore; given: PathSnap
   );
 }
 
+/** one round stat in the top panel: icon and value over a small caption; counters with a telling icon go without one */
+function Stat({ label, value, icon, dim, color, a11y, small }: { label?: string; value: string; icon?: ImageSourcePropType; dim?: boolean; color?: string; a11y: string; small?: boolean }) {
+  const big = !label;
+  return (
+    <View style={[styles.stat, big && { flexGrow: 0, flexShrink: 0, flexBasis: "auto", paddingHorizontal: 3 }]} accessible accessibilityLabel={a11y}>
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 3 }}>
+        {icon ? <Image source={icon} style={{ width: big ? 24 : 17, height: big ? 22 : 17, opacity: dim ? 0.45 : 1 }} resizeMode="contain" /> : null}
+        <Txt v="h3" color={color ?? C.honeyDark} style={{ fontSize: big ? 17 : 15, lineHeight: big ? 22 : 19 }} numberOfLines={1}>{value}</Txt>
+      </View>
+      {label ? <Txt v="tiny" color={C.dim} numberOfLines={1} style={{ fontSize: small ? 8 : 9, lineHeight: 11, letterSpacing: small ? -0.2 : 0 }}>{label}</Txt> : null}
+    </View>
+  );
+}
+
 // ---------- effects ----------
 interface PopFx { key: number; x: number; y: number; color: number; kind: Cell["kind"]; delay: number; s: number; k: number }
 function Pop({ fx, onDone }: { fx: PopFx; onDone: (k: number) => void }) {
@@ -396,7 +410,7 @@ export default function GameScreen(props: Props) {
   // board wrap adds 6px padding + 3px border on each side; keep 12px air to the screen edge
   const avail = Math.max(1, Math.min(containerW - 42, 560));
   const sByW = avail / (1.5 * COLS + 0.5);
-  const availH = height - insets.top - insets.bottom - 196;
+  const availH = height - insets.top - insets.bottom - 220; // #76: the top panel holds the round stats too
   const sByH = availH / (SQ3 * (ROWS + 0.5));
   const s = Math.max(20, Math.min(sByW, sByH));
   // spare vertical room (tall phones) → stretch the lattice a little so the tiles are not squat
@@ -436,6 +450,7 @@ export default function GameScreen(props: Props) {
   const eventOn = !!props.rules.ghost;
   // 1.7 winter: event tiles without the ghost are snowflakes (1 each), counted like the pumpkins
   const flakesOn = !eventOn && (props.rules.pumpkinChance ?? 0) > 0;
+  const marksOn = false;
   const prevPos = useRef(new Map<number, number>()); // cell id -> last y
   const first = useRef(true);
   const busy = useRef(false);
@@ -713,26 +728,24 @@ export default function GameScreen(props: Props) {
             <View style={{ position: "absolute", right: 6, top: -2 }}><Txt v="tiny" color={C.honeyDark}>{t("game.best", { n: fmt(props.best) })}</Txt></View>
           ) : null}
         </View>
-      </View>
-      <View style={styles.statusRow}>
-        {/* #18: the combo already sits in the round stats under the board; the pill stays only on short screens without them */}
-        <View style={[styles.chip, { opacity: combo > 0 && dockH < 140 ? 1 : 0 }]}>
-          <Image source={ART.flame} style={{ width: 18, height: 18 }} />
-          <Txt v="small" color={C.honeyDark}>{t("game.combo", { x: 1 + 0.25 * combo })}</Txt>
+        {/* #76: the round stats, the event counter, the colour of the day and the hint, all in the top panel */}
+        <View style={styles.stats}>
+          <Stat small={narrow} label={t("game.statCombo")} icon={ART.flame} dim={!combo} value={`×${1 + 0.25 * combo}`} a11y={`${t("game.statCombo")}: ×${1 + 0.25 * combo}`} />
+          <Stat small={narrow} label={t("game.statBest")} value={bestChain ? `${bestChain}` : "–"} a11y={`${t("game.statBest")}: ${bestChain}`} />
+          <Stat small={narrow} label={isDaily ? t("game.statToStar") : t("game.statToBest")} icon={ART.starOff} value={isDaily && nextStar === undefined ? "✓" : fmt(toGoal)}
+            a11y={`${isDaily ? t("game.statToStar") : t("game.statToBest")}: ${fmt(toGoal)}`} />
+          {flakesOn || marksOn ? <Stat icon={ART.flake} value={`${evPoints}`} color={K.fg("#2E6FA8")} a11y={`${t("win.flakes")}: ${evPoints}`} /> : null}
+          {eventOn ? <Stat icon={ART.point} value={`${evPoints}`} color={K.fg("#C25E00")} a11y={t("ev.pointsLabel", { n: evPoints })} /> : null}
+          {props.dayColor ? (
+            <Stat icon={ART.cells[props.dayColor.color]} dim={!props.dayColor.active} value={props.dayColor.active ? "×1.5" : ""}
+              a11y={props.dayColor.active ? `${t("pz.dayColor")}: ${colorName(props.dayColor.color)} ×1.5` : `${t("pz.dayColor")}: ${t("game.dayColorOff")}`} />
+          ) : null}
+          <Press onPress={showHint} style={styles.hintBtn} accessibilityRole="button" accessibilityLabel={`${t("game.hintBtn")}: ${t("game.hintBtnSub")}`}>
+            <Text style={{ fontSize: 20, lineHeight: 24 }}>💡</Text>
+          </Press>
         </View>
-        {flakesOn ? (
-          <View style={styles.chip} accessibilityLabel={`${t("win.flakes")}: ${evPoints}`}>
-            <Image source={ART.flake} style={{ width: 22, height: 19 }} resizeMode="contain" />
-            <Txt v="small" color={K.fg("#2E6FA8")}>{evPoints}</Txt>
-          </View>
-        ) : null}
-        {eventOn ? (
-          <View style={styles.chip} accessibilityLabel={t("ev.pointsLabel", { n: evPoints })}>
-            <Image source={ART.point} style={{ width: 20, height: 20 }} />
-            <Txt v="small" color={K.fg("#C25E00")}>{evPoints}</Txt>
-          </View>
-        ) : null}
-        <ChainChip store={pathStore} given={snap} bombAt={props.rules.bombAt} />
+        {/* the chain being drawn floats over the gap under the panel, so it takes no room from the board */}
+        <View pointerEvents="none" style={styles.chainFloat}><ChainChip store={pathStore} given={snap} bombAt={props.rules.bombAt} /></View>
       </View>
 
       {/* board */}
@@ -777,58 +790,13 @@ export default function GameScreen(props: Props) {
       {props.mode === "free" && (props.shuffles ?? 0) > 0 && !finished ? (
         <GameButton small title={t("game.shuffleN", { n: props.shuffles ?? 0 })} icon={ART.boostShuffle} color="white" onPress={shuffle} style={{ marginTop: 8, alignSelf: "center" }} label={t("game.shuffleLabel", { n: props.shuffles ?? 0 })} />
       ) : null}
-      {/* leftover screen space under the board: hint · colour of the day · round stats (degrades on short screens) */}
-      <View style={{ flex: 1, alignSelf: "stretch", alignItems: "center" }} onLayout={(e) => setDockH(e.nativeEvent.layout.height)}>
-        {dockH >= 78 ? (
-          <View style={[styles.dock, { width: size.width + 12 }]}>
-            <Press onPress={showHint} style={[styles.dockCard, styles.dockHint]} accessibilityRole="button" accessibilityLabel={t("game.hintBtn")}>
-              <Glow radius={18} />
-              <View style={[styles.dockIc, { backgroundColor: K.bg("#FFC94A") }]}><Txt v="h2" style={{ fontSize: 22 }}>💡</Txt></View>
-              <View style={{ flex: 1 }}>
-                <Txt v="h3" style={{ fontSize: 14 }} numberOfLines={1}>{t("game.hintBtn")}</Txt>
-                {narrow ? null : <Txt v="tiny" color={C.dim} numberOfLines={1}>{t("game.hintBtnSub")}</Txt>}
-              </View>
-            </Press>
-            {props.dayColor ? (
-              <View style={[styles.dockCard, { borderColor: props.dayColor.active ? C.pollen[props.dayColor.color] : C.line, borderStyle: props.dayColor.active ? "solid" : "dashed" }]} accessibilityLabel={t("pz.dayColor")}>
-                <Image source={ART.cells[props.dayColor.color]} style={{ width: 44, height: 38 }} />
-                <View style={{ flex: 1 }}>
-                  {/* #18: the title alone on the first line, the multiplier with the colour (or the hint) below — fits narrow screens */}
-                  <Txt v="h3" style={{ fontSize: 14 }} numberOfLines={1} adjustsFontSizeToFit>{t("pz.dayColor")}</Txt>
-                  <Txt v="tiny" color={props.dayColor.active ? C.greenDark : C.dim} numberOfLines={1} adjustsFontSizeToFit>
-                    {props.dayColor.active ? `×1.5 · ${colorName(props.dayColor.color)}` : t("game.dayColorOff")}
-                  </Txt>
-                </View>
-              </View>
-            ) : <View style={{ flex: 1 }} />}
-            {dockH >= 140 ? (
-              <View style={[styles.dockCard, styles.dockStats]}>
-                <View style={styles.stat}>
-                  <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
-                    <Image source={ART.flame} style={{ width: 18, height: 18, opacity: combo > 0 ? 1 : 0.4 }} />
-                    <Txt v="h3" color={C.honeyDark}>×{1 + 0.25 * combo}</Txt>
-                  </View>
-                  <Txt v="tiny" color={C.dim}>{t("game.statCombo")}</Txt>
-                </View>
-                <View style={[styles.stat, styles.statMid]}>
-                  <Txt v="h3" color={C.honeyDark}>{bestChain || "–"}</Txt>
-                  <Txt v="tiny" color={C.dim}>{t("game.statBest")}</Txt>
-                </View>
-                <View style={styles.stat}>
-                  <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
-                    <Image source={ART.starOff} style={{ width: 18, height: 18 }} />
-                    <Txt v="h3" color={C.honeyDark}>{isDaily && nextStar === undefined ? "✓" : fmt(toGoal)}</Txt>
-                  </View>
-                  <Txt v="tiny" color={C.dim}>{isDaily ? t("game.statToStar") : t("game.statToBest")}</Txt>
-                </View>
-              </View>
-            ) : null}
-          </View>
-        ) : (
-          <Txt v="small" color={props.night ? NIGHT_DIM : C.dim} center style={{ marginTop: 8 }}>
+      {/* leftover screen space under the board: how to play, when there is room for it */}
+      <View style={{ flex: 1, alignSelf: "stretch", alignItems: "center", justifyContent: "center" }} onLayout={(e) => setDockH(e.nativeEvent.layout.height)}>
+        {dockH >= 44 ? (
+          <Txt v="small" color={props.night ? NIGHT_DIM : C.dim} center style={{ paddingHorizontal: 24 }}>
             {isDaily ? t("game.hintDaily") : t("game.hintFree", { n: props.rules.bombAt })}
           </Txt>
-        )}
+        ) : null}
       </View>
 
       {/* quit confirm */}
@@ -928,19 +896,15 @@ const WEB_LAYER = WEB ? ({ willChange: "transform" } as ViewStyle) : null;
 const WEB_NO_GESTURES = WEB ? ({ touchAction: "none" } as unknown as ViewStyle) : null;
 const styles = themed(() => StyleSheet.create({
   root: { flex: 1, alignItems: "center" }, // background: App (C.bg, or the event backdrop)
-  hud: { backgroundColor: K.bg("rgba(255,250,238,0.95)"), borderRadius: 24, padding: 8, paddingBottom: 10, borderWidth: 2, borderColor: K.bd("rgba(255,255,255,0.9)"), ...shadow },
+  hud: { zIndex: 2, backgroundColor: K.bg("rgba(255,250,238,0.95)"), borderRadius: 24, padding: 8, paddingBottom: 10, borderWidth: 2, borderColor: K.bd("rgba(255,255,255,0.9)"), ...shadow },
   top: { flexDirection: "row", alignItems: "center", gap: 10 },
   iconBtn: { width: 42, height: 42, borderRadius: 21, backgroundColor: K.bg("#FFF0D2"), alignItems: "center", justifyContent: "center" },
   moves: { width: 56, height: 48, borderRadius: 16, backgroundColor: C.honeyDeep, alignItems: "center", justifyContent: "center" },
-  statusRow: { flexDirection: "row", justifyContent: "center", gap: 8, alignSelf: "stretch", paddingHorizontal: 16, height: 36, alignItems: "center" },
+  stats: { flexDirection: "row", alignItems: "center", gap: 4, marginTop: 10, paddingTop: 8, borderTopWidth: 1.5, borderTopColor: C.line },
+  stat: { flex: 1, minWidth: 0, alignItems: "center" },
+  hintBtn: { width: 40, height: 40, borderRadius: 20, backgroundColor: "#FFC94A", borderBottomWidth: 3, borderColor: "#E09A12", alignItems: "center", justifyContent: "center" },
+  chainFloat: { position: "absolute", left: 0, right: 0, bottom: -16, alignItems: "center" },
   chip: { flexDirection: "row", alignItems: "center", gap: 4, backgroundColor: K.bg("#FFF"), borderRadius: 14, paddingHorizontal: 10, height: 28, ...shadow, ...(isNight() ? { borderWidth: 1.5, borderColor: C.cardEdge } : null) },
-  dock: { flexDirection: "row", flexWrap: "wrap", gap: 10, marginTop: 10 },
-  dockCard: { flexGrow: 1, flexBasis: "45%", flexDirection: "row", alignItems: "center", gap: 8, backgroundColor: K.bg("#fff"), borderRadius: 18, borderWidth: 2, borderColor: C.line, paddingHorizontal: 10, paddingVertical: 8, minHeight: 56 },
-  dockHint: { backgroundColor: isNight() ? "#221C4D" : "#FFF3D6", borderColor: "#FFB51F", ...activeCard() },
-  dockIc: { width: 40, height: 40, borderRadius: 13, alignItems: "center", justifyContent: "center" },
-  dockStats: { flexBasis: "100%", minHeight: 0, paddingVertical: 6, paddingHorizontal: 0, gap: 0 },
-  stat: { flex: 1, alignItems: "center" },
-  statMid: { borderLeftWidth: 2, borderRightWidth: 2, borderColor: C.line },
   boardWrap: { backgroundColor: C.board, borderRadius: 26, padding: 6, borderWidth: 3, borderColor: C.boardEdge },
   floatText: { textShadowColor: "#fff", textShadowRadius: 6, textShadowOffset: { width: 0, height: 0 } },
   rewardRow: { flexDirection: "row", flexWrap: "wrap", justifyContent: "center", gap: 14, marginTop: 14 },

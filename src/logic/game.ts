@@ -110,6 +110,8 @@ export interface Settings {
   tiles: TileStyle;
   /** dev build only: Halloween always on, off, or by the calendar */
   devEvent: DevEventMode;
+  /** 1.7 dev builds: the Halloween switch was reset to "by the calendar" once (it defaulted to always on and hid the winter) */
+  devEvent17?: boolean;
   /** 1.7 dev build only: test date (DEV_DATES, src/logic/devClock.ts) */
   devDate: DevDate;
   /** v1.6 interface style: auto = violet "midnight" during the Halloween event, classic otherwise */
@@ -149,7 +151,7 @@ export function newState(now: number): GameState {
     settings: {
       notifications: false, haptics: true, tutorialDone: false, notifPromptDismissed: false, gardenReminders: true, gardenIntroDone: false,
       lang: "en", langPicked: false, sound: true, notifHive: true, notifDaily: true, notifChests: true,
-      quietOn: true, quietFrom: 22, quietTo: 9, autoUpdate: true, lastVersion: APP_VERSION, tiles: "mellow", devEvent: "on", devDate: "now", ui: "auto", analytics: true,
+      quietOn: true, quietFrom: 22, quietTo: 9, autoUpdate: true, lastVersion: APP_VERSION, tiles: "mellow", devEvent: "calendar", devEvent17: true, devDate: "now", ui: "auto", analytics: true,
     },
     early: { firstSeen: isoDay(now), version: APP_VERSION, early: isEarlyVersion(APP_VERSION) },
     event: newEventState(),
@@ -260,7 +262,9 @@ function migrateSettings(d: Settings, raw: Record<string, any>, version: unknown
     // a pre-1.4 save has seen 1.3 at most: "What's new" shows for 1.4
     lastVersion: typeof raw.lastVersion === "string" ? raw.lastVersion : old ? "1.3.0" : d.lastVersion,
     tiles: TILE_STYLES.includes(tiles) ? tiles : d.tiles,
-    devEvent: raw.devEvent === true ? "on" : raw.devEvent === false ? "off" : DEV_EVENT_MODES.includes(raw.devEvent) ? raw.devEvent : d.devEvent,
+    // #76: Halloween forced on by the old default kept the winter hidden in dev builds; reset it once to the calendar
+    devEvent: raw.devEvent17 !== true ? "calendar" : DEV_EVENT_MODES.includes(raw.devEvent) ? raw.devEvent : d.devEvent,
+    devEvent17: true,
     devDate: DEV_DATES.includes(raw.devDate) ? raw.devDate : d.devDate,
     ui: UI_STYLES.includes(raw.ui) ? raw.ui : d.ui,
     analytics: b("analytics"),

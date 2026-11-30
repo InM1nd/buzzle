@@ -179,3 +179,14 @@ test("notification plan: opt-in only; hive-full time matches storage", () => {
   assert.ok(p.some((x) => x.id === "daily-today"));
   assert.ok(p.some((x) => x.id === "daily-next"));
 });
+
+test("#76: a dev save with Halloween forced on by the old default goes back to the calendar once", () => {
+  const now = Date.now();
+  const raw = JSON.parse(JSON.stringify(newState(now)));
+  raw.settings.devEvent = "on"; delete raw.settings.devEvent17;
+  const m = migrate(raw, now);
+  assert.equal(m.settings.devEvent, "calendar");
+  const again = migrate(JSON.parse(JSON.stringify({ ...m, settings: { ...m.settings, devEvent: "on" } })), now);
+  assert.equal(again.settings.devEvent, "on");
+  assert.equal(newState(now).settings.devEvent, "calendar");
+});

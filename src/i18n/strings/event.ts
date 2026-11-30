@@ -63,6 +63,7 @@ export const event = {
   "intro.skip": { en: "Skip", uk: "Пропустити", ru: "Пропустить" },
   "st.devCine": { en: "DEV · Replay night transition", uk: "DEV · Повторити перехід у ніч", ru: "DEV · Повторить переход в ночь" },
   "st.tilesEvent": { en: "During Pumpkin Night the tiles wear their Halloween look.", uk: "На Гарбузову ніч соти вбираються по-гелловінськи.", ru: "На Тыквенную ночь соты наряжаются по-хеллоуински." },
+  "st.tilesWinter": { en: "In winter the tiles wear snow caps.", uk: "Узимку соти вдягають снігові шапки.", ru: "Зимой соты надевают снежные шапки." },
   "st.tilesApply": { en: "Apply", uk: "Застосувати", ru: "Применить" },
   "st.tilesNow": { en: "In use now", uk: "Зараз увімкнено", ru: "Сейчас включён" },
   "st.tiles.soft": { en: "Soft crystal", uk: "М'який кристал", ru: "Мягкий кристалл" },

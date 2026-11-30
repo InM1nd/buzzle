@@ -35,7 +35,7 @@ import { pinArt } from "./src/platform/pinArt";
 import { hideBootScreen, initTelegram, NOTIFICATIONS_SUPPORTED, onHide, setBackButton, telegramLanguage } from "./src/platform/telegram";
 import { applyPlan, ensureChannel, getPermission, requestPermission } from "./src/ui/notifications";
 import { hError, hSuccess, setHaptics } from "./src/ui/haptics";
-import { ART, sceneBg, seasonalTiles, setTileStyle, WINTER_FLAKE } from "./src/ui/art";
+import { ART, sceneBg, seasonalTiles, setTileStyle } from "./src/ui/art";
 import { SceneBg } from "./src/ui/SceneBg";
 import { TabIcon } from "./src/ui/TabIcon";
 import { Mascot } from "./src/ui/BeeSprite";
@@ -607,10 +607,9 @@ function Main() {
   const look = cine ? cine.look : cineDue === "in" ? false : cineDue === "out" ? true : eventOn;
   // interface theme and tile set: set before any child renders (the keyed roots below remount on a change)
   setTheme(resolveTheme(s.settings.ui, look));
-  setTileStyle(seasonalTiles(s.settings.tiles, look));
-  // 1.7 winter: the event tile kind is a snowflake (free play), see finishRound
+  // 1.7 winter: every style switches to its winter set, whose event tile is a snowflake (see finishRound)
   const winterOn = !look && !!winterId(day);
-  if (winterOn) ART.pumpkin = WINTER_FLAKE[seasonalTiles(s.settings.tiles, false)] ?? ART.flakeTile;
+  setTileStyle(seasonalTiles(s.settings.tiles, look, winterOn));
   const themeKey = themeName();
 
   if (cocoa) {
@@ -827,7 +826,7 @@ function Main() {
   );
   // the root remounts on a language / tile set / theme change; a running transition always gets a fresh one, so even with
   // the classic theme (same key) the old backdrops stay on the frozen layer and crossfade
-  const liveKey = `${s.settings.lang}-${seasonalTiles(s.settings.tiles, night)}-${themeKey}-${cine?.phase === "run" ? cine.key : lastCine.current}`;
+  const liveKey = `${s.settings.lang}-${seasonalTiles(s.settings.tiles, night, winterOn)}-${themeKey}-${cine?.phase === "run" ? cine.key : lastCine.current}`;
   if (cine?.phase === "run") lastCine.current = cine.key;
   live.current = { key: liveKey, el: main };
   const old = cine?.phase === "run" && cine.from && cine.from.key !== liveKey ? cine.from : null;

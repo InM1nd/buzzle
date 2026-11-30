@@ -62,8 +62,6 @@ export const ART = {
   adventOpen: require("../../assets/art/winter/advent_open.webp"),
   flake: require("../../assets/art/winter/flake.webp"),
   winterFragment: require("../../assets/art/winter/fragment.webp"),
-  /** the winter event tile fallback (free play); each tile style has its own, WINTER_FLAKE */
-  flakeTile: require("../../assets/art/tiles/cell_snowflake.webp"),
 };
 
 /** v1.6 scene backdrops. Two layers: the event backdrop wins while an event runs (Halloween night), otherwise the
@@ -172,19 +170,38 @@ export const TILE_SETS = {
     require("../../assets/art/tiles/hbright_cell3.webp"), require("../../assets/art/tiles/hbright_cell4.webp"),
   ], require("../../assets/art/tiles/hbright_cell_wild.webp"), require("../../assets/art/tiles/hbright_bomb.webp"),
     require("../../assets/art/tiles/hbright_cell_pumpkin.webp")),
+  // 1.7 winter: snow on the top edge, frost at the sides (design/art/winter-glyph-styles-v2, scripts/import_winter_glyphs.py);
+  // the event tile is the style's snowflake
+  wclassic: tileSet("wclassic", [
+    require("../../assets/art/tiles/wclassic_cell0.webp"), require("../../assets/art/tiles/wclassic_cell1.webp"), require("../../assets/art/tiles/wclassic_cell2.webp"),
+    require("../../assets/art/tiles/wclassic_cell3.webp"), require("../../assets/art/tiles/wclassic_cell4.webp"),
+  ], require("../../assets/art/tiles/wclassic_cell_wild.webp"), require("../../assets/art/tiles/wclassic_bomb.webp"), require("../../assets/art/tiles/classic_cell_snowflake.webp")),
+  wpastel: tileSet("wpastel", [
+    require("../../assets/art/tiles/wpastel_cell0.webp"), require("../../assets/art/tiles/wpastel_cell1.webp"), require("../../assets/art/tiles/wpastel_cell2.webp"),
+    require("../../assets/art/tiles/wpastel_cell3.webp"), require("../../assets/art/tiles/wpastel_cell4.webp"),
+  ], require("../../assets/art/tiles/wpastel_cell_wild.webp"), require("../../assets/art/tiles/wpastel_bomb.webp"), require("../../assets/art/tiles/pastel_cell_snowflake.webp")),
+  wwax: tileSet("wwax", [
+    require("../../assets/art/tiles/wwax_cell0.webp"), require("../../assets/art/tiles/wwax_cell1.webp"), require("../../assets/art/tiles/wwax_cell2.webp"),
+    require("../../assets/art/tiles/wwax_cell3.webp"), require("../../assets/art/tiles/wwax_cell4.webp"),
+  ], require("../../assets/art/tiles/wwax_cell_wild.webp"), require("../../assets/art/tiles/wwax_bomb.webp"), require("../../assets/art/tiles/wax_cell_snowflake.webp")),
+  wbalanced: tileSet("wbalanced", [
+    require("../../assets/art/tiles/wbalanced_cell0.webp"), require("../../assets/art/tiles/wbalanced_cell1.webp"), require("../../assets/art/tiles/wbalanced_cell2.webp"),
+    require("../../assets/art/tiles/wbalanced_cell3.webp"), require("../../assets/art/tiles/wbalanced_cell4.webp"),
+  ], require("../../assets/art/tiles/wbalanced_cell_wild.webp"), require("../../assets/art/tiles/wbalanced_bomb.webp"), require("../../assets/art/tiles/balanced_cell_snowflake.webp")),
+  wmellow: tileSet("wmellow", [
+    require("../../assets/art/tiles/wmellow_cell0.webp"), require("../../assets/art/tiles/wmellow_cell1.webp"), require("../../assets/art/tiles/wmellow_cell2.webp"),
+    require("../../assets/art/tiles/wmellow_cell3.webp"), require("../../assets/art/tiles/wmellow_cell4.webp"),
+  ], require("../../assets/art/tiles/wmellow_cell_wild.webp"), require("../../assets/art/tiles/wmellow_bomb.webp"), require("../../assets/art/tiles/mellow_cell_snowflake.webp")),
 };
 export type TileSetId = keyof typeof TILE_SETS;
-/** during the Halloween event every style switches to its seasonal version by itself */
+/** during the Halloween event every style switches to its seasonal version by itself, and in winter to its winter version */
 const HALLOWEEN: Record<string, TileSetId> = { pastel: "hpastel", wax: "hwax", classic: "hbright", balanced: "hbalanced", mellow: "hmellow" };
-export const seasonalTiles = (st: string, halloween: boolean): TileSetId => {
+const WINTER: Record<string, TileSetId> = { pastel: "wpastel", wax: "wwax", classic: "wclassic", balanced: "wbalanced", mellow: "wmellow" };
+export const seasonalTiles = (st: string, halloween: boolean, winter = false): TileSetId => {
   const selected = st === "soft" ? "mellow" : st === "faceted" ? "balanced" : st;
-  return !halloween ? ((Object.prototype.hasOwnProperty.call(TILE_SETS, selected) ? selected : "mellow") as TileSetId) : HALLOWEEN[selected] ?? "hmellow";
-};
-/** 1.7 winter: the snowflake event tile in each tile style (design/art/winter-glyph-styles-v2) */
-export const WINTER_FLAKE: Partial<Record<TileSetId, number>> = {
-  classic: require("../../assets/art/tiles/classic_cell_snowflake.webp"), pastel: require("../../assets/art/tiles/pastel_cell_snowflake.webp"),
-  wax: require("../../assets/art/tiles/wax_cell_snowflake.webp"), balanced: require("../../assets/art/tiles/balanced_cell_snowflake.webp"),
-  mellow: require("../../assets/art/tiles/mellow_cell_snowflake.webp"),
+  if (halloween) return HALLOWEEN[selected] ?? "hmellow";
+  if (winter) return WINTER[selected] ?? "wmellow";
+  return (Object.prototype.hasOwnProperty.call(TILE_SETS, selected) ? selected : "mellow") as TileSetId;
 };
 export function setTileStyle(st: TileSetId) {
   const t = TILE_SETS[st] ?? TILE_SETS.mellow;

@@ -13,6 +13,7 @@ import { CAN_PICK_FILE, exportSaveCode, inviteFriend, pickSaveFile } from "../pl
 import { inTelegram, NOTIFICATIONS_SUPPORTED } from "../platform/telegram";
 import { downloadApk, installApk, openInstallPermission } from "../platform/updater";
 import { ART, seasonalTiles, TILE_SETS } from "../ui/art";
+import { winterId } from "../logic/winter";
 import { activeEvent, DEV_EVENT_MODES } from "../logic/event";
 import { DEV_DATES } from "../logic/devClock";
 import { today } from "../logic/game";
@@ -99,6 +100,7 @@ function Main(p: SettingsProps & { go: (pg: Page) => void }) {
   const tg = inTelegram();
   const on = st.notifications;
   const halloween = !!activeEvent(today(p.s, Date.now()));
+  const winter = !halloween && !!winterId(today(p.s, Date.now()));
   return (
     <View style={{ gap: 12, paddingBottom: 4 }}>
       {/* game */}
@@ -129,7 +131,7 @@ function Main(p: SettingsProps & { go: (pg: Page) => void }) {
             <Txt v="small" color={C.dim} numberOfLines={1}>{t(`st.tiles.${st.tiles}`)}</Txt>
           </View>
           <View style={{ flexDirection: "row", gap: 2 }}>
-            {[0, 1, 3].map((c) => <Image key={c} source={TILE_SETS[seasonalTiles(st.tiles, halloween)].cells[c]} style={{ width: 28, height: 24 }} />)}
+            {[0, 1, 3].map((c) => <Image key={c} source={TILE_SETS[seasonalTiles(st.tiles, halloween, winter)].cells[c]} style={{ width: 28, height: 24 }} />)}
           </View>
           <Txt v="h2" color={C.faint}>›</Txt>
         </Press>
@@ -350,8 +352,9 @@ function TilesPage(p: SettingsProps) {
   const cur = p.s.settings.tiles;
   const [draft, setDraft] = useState(cur);
   const halloween = !!activeEvent(today(p.s, Date.now()));
-  const set = TILE_SETS[seasonalTiles(draft, halloween)];
-  const big = [...set.cells, set.wild, set.bomb, ...(halloween ? [set.pumpkin] : [])];
+  const winter = !halloween && !!winterId(today(p.s, Date.now()));
+  const set = TILE_SETS[seasonalTiles(draft, halloween, winter)];
+  const big = [...set.cells, set.wild, set.bomb, ...(halloween || winter ? [set.pumpkin] : [])];
   return (
     <View style={{ gap: 12 }}>
       <View style={styles.preview}>
@@ -359,7 +362,7 @@ function TilesPage(p: SettingsProps) {
         <View style={[styles.previewRow, { marginTop: -10 }]}>{big.slice(4).map((src, i) => <Image key={i} source={src} style={styles.bigTile} />)}</View>
         <Txt v="h3" center style={{ marginTop: 8 }}>{t(`st.tiles.${draft}`)}</Txt>
       </View>
-      <Txt v="tiny" color={C.dim}>{t("st.tilesSub")}{halloween ? ` ${t("st.tilesEvent")}` : ""}</Txt>
+      <Txt v="tiny" color={C.dim}>{t("st.tilesSub")}{halloween ? ` ${t("st.tilesEvent")}` : winter ? ` ${t("st.tilesWinter")}` : ""}</Txt>
       <Group>
         <View accessibilityRole="radiogroup" accessibilityLabel={t("st.tiles")}>
           {TILE_STYLES.map((k, i, all) => {
@@ -368,7 +371,7 @@ function TilesPage(p: SettingsProps) {
               <Press key={k} onPress={() => setDraft(k)} scaleTo={0.98} style={[styles.tileItem, i === all.length - 1 && { borderBottomWidth: 0 }]}
                 accessibilityRole="radio" accessibilityState={{ checked: on }} aria-checked={on} accessibilityLabel={t(`st.tiles.${k}`)}>
                 <View style={{ flexDirection: "row", gap: 1 }}>
-                  {[0, 1, 2, 3, 4].map((c) => <Image key={c} source={TILE_SETS[seasonalTiles(k, halloween)].cells[c]} style={{ width: 24, height: 21 }} />)}
+                  {[0, 1, 2, 3, 4].map((c) => <Image key={c} source={TILE_SETS[seasonalTiles(k, halloween, winter)].cells[c]} style={{ width: 24, height: 21 }} />)}
                 </View>
                 <View style={{ flex: 1, minWidth: 0 }}>
                   <Txt v="small" style={F.black} numberOfLines={1}>{t(`st.tiles.${k}`)}</Txt>

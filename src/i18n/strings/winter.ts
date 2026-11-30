@@ -27,7 +27,6 @@ export const winter = {
   "adv.dayGift": { en: "Today's gift", uk: "Подарунок дня", ru: "Подарок дня" },
   "adv.gift": { en: "Advent gift", uk: "Подарунок адвенту", ru: "Подарок адвента" },
   "adv.last": { en: "The last window", uk: "Останнє віконце", ru: "Последнее окошко" },
-  "adv.missedT": { en: "Missed windows", uk: "Пропущені віконця", ru: "Пропущенные окошки" },
   "adv.missedOne": { en: "Missed window", uk: "Пропущене віконце", ru: "Пропущенное окошко" },
   "adv.until": { en: "Until 31 December", uk: "До 31 грудня", ru: "До 31 декабря" },
   "adv.closedT": { en: "Still closed", uk: "Поки зачинено", ru: "Пока закрыто" },

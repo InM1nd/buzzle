@@ -165,20 +165,23 @@ function Door({ w, locked }: { w: number; locked?: boolean }) {
 }
 
 /** one window of the grid: a small cell, or a full-width row for 6, 12, 18 and 24 */
-function DayTile({ n, st, cell, wide, onPress }: { n: number; st: AdventState; cell: number; wide?: boolean; onPress: () => void }) {
+function DayTile({ n, st, cell, wide, onPress, hl }: { n: number; st: AdventState; cell: number; wide?: boolean; onPress: () => void; hl: Animated.Value }) {
   const l = lookOf(st), tone = TONE[l];
+  const glow = l === "missed" ? { transform: [{ scale: hl.interpolate({ inputRange: [0, 1], outputRange: [1, wide ? 1.025 : 1.07] }) }] } : null;
   const final = n === ADVENT_DAYS && l === "future";
   const mark = MARK[l] ? <Txt style={[F.black, wide ? ui.markWide : ui.mark, { color: tone.fg }]}>{MARK[l]}</Txt> : null;
   const label = `${t("adv.window", { n })}, ${stateLabel(l)}`;
   if (!wide) {
     const art = l === "claimed" ? giftParts(ADVENT[n - 1])[0]?.icon(Math.min(41, cell - 8)) : <Door w={Math.min(47, cell - 8)} locked={l === "future"} />;
     return (
-      <Press onPress={onPress} scaleTo={0.96} haptic={false} accessibilityRole="button" accessibilityLabel={label}
-        style={[ui.day, { width: cell, backgroundColor: tone.bg, borderColor: tone.bd }]}>
-        <Txt style={[F.black, ui.dayNum, { color: tone.fg }]}>{n}</Txt>
-        {mark}
-        <View style={{ height: 41, justifyContent: "center", alignItems: "center" }}>{art}</View>
-      </Press>
+      <Animated.View style={glow}>
+        <Press onPress={onPress} scaleTo={0.96} haptic={false} accessibilityRole="button" accessibilityLabel={label}
+          style={[ui.day, { width: cell, backgroundColor: tone.bg, borderColor: l === "missed" ? "#A77BC4" : tone.bd }]}>
+          <Txt style={[F.black, ui.dayNum, { color: tone.fg }]}>{n}</Txt>
+          {mark}
+          <View style={{ height: 41, justifyContent: "center", alignItems: "center" }}>{art}</View>
+        </Press>
+      </Animated.View>
     );
   }
   const heading = l === "claimed" ? giftText(ADVENT[n - 1]).title : l === "available" ? t("adv.dayGift") : n === ADVENT_DAYS ? t("adv.last") : t("adv.gift");
@@ -190,8 +193,9 @@ function DayTile({ n, st, cell, wide, onPress }: { n: number; st: AdventState; c
       </View>
     ) : <Door w={70} locked={l === "future"} />;
   return (
+    <Animated.View style={glow}>
     <Press onPress={onPress} scaleTo={0.98} haptic={false} accessibilityRole="button" accessibilityLabel={label}
-      style={[ui.feat, { backgroundColor: tone.bg, borderColor: tone.bd },
+      style={[ui.feat, { backgroundColor: tone.bg, borderColor: l === "missed" ? "#A77BC4" : tone.bd },
         l === "claimed" && { backgroundColor: "#E8EFDA", borderColor: "#D4DFBF" },
         l === "future" && { backgroundColor: "#F4EAD8", borderColor: "#EADCC2" },
         l === "available" && { minHeight: 88, backgroundColor: "#FFE6A3" },
@@ -203,6 +207,7 @@ function DayTile({ n, st, cell, wide, onPress }: { n: number; st: AdventState; c
       {art}
       {final ? null : mark}
     </Press>
+    </Animated.View>
   );
 }
 
@@ -497,6 +502,16 @@ export function AdventSheet({ visible, s, now, onClose, onWindow, onPlay }: {
   const { width: W } = useWindowDimensions();
   const ins = useInsets();
   useEffect(() => { busy.current = false; }, [s]);
+  // #76: no separate panel for the missed windows: they pulse in the grid when the calendar opens (and on the header chip)
+  const reduce = useReduceMotion();
+  const hl = useRef(new Animated.Value(0)).current;
+  const pulse = () => {
+    if (reduce) return;
+    hl.setValue(0);
+    const one = [Animated.timing(hl, { toValue: 1, duration: 260, easing: Easing.out(Easing.quad), useNativeDriver: true }), Animated.timing(hl, { toValue: 0, duration: 320, easing: Easing.in(Easing.quad), useNativeDriver: true })];
+    Animated.sequence([Animated.delay(450), ...one, ...one]).start();
+  };
+  useEffect(() => { if (visible) pulse(); }, [visible]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (!visible) setDlg(null); }, [visible]);
   useEffect(() => {
     if (!visible) return;
@@ -534,9 +549,9 @@ export function AdventSheet({ visible, s, now, onClose, onWindow, onPlay }: {
   for (let start = 1; start <= ADVENT_DAYS; start += 6) {
     rows.push(
       <View key={`w${start}`} style={ui.week}>
-        {[0, 1, 2, 3, 4].map((i) => <DayTile key={start + i} n={start + i} st={adventWindow(w, start + i, day)} cell={cell} onPress={() => tap(start + i)} />)}
+        {[0, 1, 2, 3, 4].map((i) => <DayTile key={start + i} n={start + i} st={adventWindow(w, start + i, day)} cell={cell} hl={hl} onPress={() => tap(start + i)} />)}
       </View>,
-      <DayTile key={start + 5} n={start + 5} st={adventWindow(w, start + 5, day)} cell={cell} wide onPress={() => tap(start + 5)} />,
+      <DayTile key={start + 5} n={start + 5} st={adventWindow(w, start + 5, day)} cell={cell} wide hl={hl} onPress={() => tap(start + 5)} />,
     );
   }
   return (
@@ -560,6 +575,12 @@ export function AdventSheet({ visible, s, now, onClose, onWindow, onPlay }: {
             <View style={ui.bar} accessibilityLabel={t("adv.label", { n: w.advent.length })}>
               <View style={[ui.barFill, { width: `${(w.advent.length / ADVENT_DAYS) * 100}%` }]} />
             </View>
+            {missed.length ? (
+              <Press onPress={pulse} scaleTo={0.98} haptic={false} accessibilityRole="button" accessibilityLabel={t("adv.catchUpLeft", { n: missed.length })} style={ui.missChip}>
+                <Txt style={[F.black, { fontSize: 15, lineHeight: 18, color: "#684382" }]}>↻</Txt>
+                <Txt style={[F.black, { flexShrink: 1, fontSize: 12, lineHeight: 15, color: "#684382" }]}>{t("adv.catchUpLeft", { n: missed.length })}</Txt>
+              </Press>
+            ) : null}
           </View>
           <View style={ui.cal}>
             <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 7, paddingHorizontal: 6, paddingTop: 2, paddingBottom: 10 }}>
@@ -567,23 +588,6 @@ export function AdventSheet({ visible, s, now, onClose, onWindow, onPlay }: {
               <Txt numberOfLines={1} style={[F.black, { flexShrink: 1, fontSize: 10.5, lineHeight: 13, color: "#785631", textAlign: "right" }]}>{todayLabel}</Txt>
             </View>
             <View style={{ gap: 7 }}>{rows}</View>
-            {missed.length ? (
-              <View style={ui.catchup}>
-                <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "baseline", flexWrap: "wrap", columnGap: 8, rowGap: 2, marginBottom: 9 }}>
-                  <Txt style={[F.black, { fontSize: 15, lineHeight: 19, color: INK }]}>{t("adv.missedT")}</Txt>
-                  <Txt style={[F.black, { fontSize: 11, lineHeight: 14, color: MUTED }]}>{t("adv.until")}</Txt>
-                </View>
-                <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 7 }}>
-                  {missed.map((n) => (
-                    <Press key={n} onPress={() => tap(n)} scaleTo={0.97} haptic={false} accessibilityRole="button" accessibilityLabel={`${t("adv.missedOne")} ${n}`}
-                      style={[ui.missBtn, { width: (pageW - 20 - 16 - 10 - 14) / 3 }]}>
-                      <Txt style={[F.black, { fontSize: 15, color: "#684382" }]}>↻</Txt>
-                      <Txt style={[F.black, { fontSize: 13, color: "#684382" }]}>{t("adv.dateShort", { n })}</Txt>
-                    </Press>
-                  ))}
-                </View>
-              </View>
-            ) : null}
           </View>
         </ScrollView>
         {dlg ? (
@@ -601,6 +605,7 @@ const ui = StyleSheet.create({
   small: { fontSize: 12, lineHeight: 15 },
   bar: { height: 7, borderRadius: 9, marginTop: 8, backgroundColor: "#EFDFBF", overflow: "hidden" },
   barFill: { height: 7, borderRadius: 9, backgroundColor: "#F0A83A" },
+  missChip: { flexDirection: "row", alignItems: "center", gap: 7, marginTop: 10, paddingVertical: 7, paddingHorizontal: 10, borderRadius: 12, backgroundColor: "#F1E7F5" },
   cal: { marginTop: 15, paddingTop: 13, paddingHorizontal: 8, paddingBottom: 12, borderRadius: 20, backgroundColor: "#FFF9EB", ...shadow, shadowOpacity: 0.14 },
   week: { flexDirection: "row", gap: 6 },
   day: { minHeight: 76, paddingTop: 6, paddingHorizontal: 2, paddingBottom: 8, borderWidth: 1, borderRadius: 10, alignItems: "center", justifyContent: "flex-end", overflow: "hidden" },
@@ -608,8 +613,6 @@ const ui = StyleSheet.create({
   mark: { position: "absolute", top: 5, right: 6, fontSize: 11, lineHeight: 14 },
   markWide: { position: "absolute", top: 9, right: 12, fontSize: 13, lineHeight: 16 },
   feat: { minHeight: 78, flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 7, paddingLeft: 14, paddingRight: 32, borderWidth: 1, borderRadius: 13 },
-  catchup: { marginTop: 14, paddingTop: 13, paddingHorizontal: 5, paddingBottom: 2, borderTopWidth: 1, borderTopColor: "#EDDFC5" },
-  missBtn: { minHeight: 48, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, paddingHorizontal: 6, borderRadius: 12, backgroundColor: "#F1E7F5" },
   dlg: { borderRadius: 23, borderWidth: 1, borderColor: "#765842", overflow: "hidden", backgroundColor: "#291C2E" },
   dlgX: { position: "absolute", top: 10, right: 10, width: 44, height: 44, borderRadius: 11, borderWidth: 1, borderColor: "rgba(255,255,255,0.28)", backgroundColor: "#392735", alignItems: "center", justifyContent: "center" },
   result: { flexDirection: "row", alignItems: "center", gap: 11, minHeight: 65, paddingVertical: 9, paddingHorizontal: 11, borderRadius: 13, backgroundColor: "#392A42" },

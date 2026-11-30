@@ -799,9 +799,11 @@ export default function GameScreen(props: Props) {
       {/* leftover screen space under the board: how to play, when there is room for it */}
       <View style={{ flex: 1, alignSelf: "stretch", alignItems: "center", justifyContent: "center" }} onLayout={(e) => setDockH(e.nativeEvent.layout.height)}>
         {dockH >= 44 ? (
-          <Txt v="small" color={props.night ? NIGHT_DIM : C.dim} center style={{ paddingHorizontal: 24 }}>
-            {isDaily ? t("game.hintDaily") : t("game.hintFree", { n: props.rules.bombAt })}
-          </Txt>
+          <View style={[styles.howTo, { backgroundColor: props.night || isNight() ? "rgba(28,18,48,0.6)" : "rgba(255,248,234,0.85)" }]}>
+            <Txt v="small" color={props.night ? NIGHT_DIM : C.dim} center>
+              {isDaily ? t("game.hintDaily") : t("game.hintFree", { n: props.rules.bombAt })}
+            </Txt>
+          </View>
         ) : null}
       </View>
 
@@ -909,6 +911,7 @@ const styles = themed(() => StyleSheet.create({
   stats: { flexDirection: "row", alignItems: "center", gap: 4, marginTop: 10, paddingTop: 8, borderTopWidth: 1.5, borderTopColor: C.line },
   stat: { flex: 1, minWidth: 0, alignItems: "center" },
   hintBtn: { width: 40, height: 40, borderRadius: 20, backgroundColor: "#FFC94A", borderBottomWidth: 3, borderColor: "#E09A12", alignItems: "center", justifyContent: "center" },
+  howTo: { marginHorizontal: 24, paddingHorizontal: 14, paddingVertical: 6, borderRadius: 14 },
   chainFloat: { position: "absolute", left: 0, right: 0, bottom: -16, alignItems: "center" },
   chip: { flexDirection: "row", alignItems: "center", gap: 4, backgroundColor: K.bg("#FFF"), borderRadius: 14, paddingHorizontal: 10, height: 28, ...shadow, ...(isNight() ? { borderWidth: 1.5, borderColor: C.cardEdge } : null) },
   boardWrap: { backgroundColor: C.board, borderRadius: 26, padding: 6, borderWidth: 3, borderColor: C.boardEdge },

@@ -47,7 +47,7 @@ import PuzzleScreen from "./src/screens/PuzzleScreen";
 import BeesScreen from "./src/screens/BeesScreen";
 import TasksScreen from "./src/screens/TasksScreen";
 import { AdventSheet } from "./src/screens/Advent";
-import { WINTER_BEE, winterId } from "./src/logic/winter";
+import { WINTER_BEE, winterId, winterLook } from "./src/logic/winter";
 import GardenScreen from "./src/screens/GardenScreen";
 import GameScreen from "./src/screens/GameScreen";
 import { LoginModal, Tutorial, WhatsNew } from "./src/screens/Modals";
@@ -667,6 +667,8 @@ function Main() {
   const tasksReady = taskBadge(s);
   const showNotifPrompt = NOTIFICATIONS_SUPPORTED && !s.settings.notifications && !s.settings.notifPromptDismissed && s.stats.rounds >= 1;
   const night = look;
+  // #76: the scene is dark on the event night and on the winter evening backdrop (17:00–7:00): light text and outlines on it
+  const darkScene = night || (winterOn && winterLook(day, new Date().getHours()).endsWith("evening"));
   // event UI (trick-or-treat banner, event card, Night Flight, event rules) only once the transition is over
   const eventUi = look && !cine && cineDue !== "in";
   const view = tab === "hive" && hiveView === "garden" ? "garden" : "hive";
@@ -676,7 +678,7 @@ function Main() {
     <View style={{ flex: 1, backgroundColor: C.bg }}>
       <EventUi.Provider value={eventUi}>
       {/* status bar icons follow what is under them: light on the Midnight theme, a night scene or the transition / intro clip, dark on classic cream */}
-      <StatusBar style={isNight() || !!cine || (night && tab === "hive") ? "light" : "dark"} />
+      <StatusBar style={isNight() || !!cine || (darkScene && tab === "hive") ? "light" : "dark"} />
       {tab === "hive" ? (
         <SceneBg source={sceneBg(view, day, night)} />
       ) : null}
@@ -686,12 +688,12 @@ function Main() {
         {tab === "hive" ? (
           <View style={{ flex: 1 }}>
           {hiveView === "garden" ? (
-            <GardenScreen s={s} now={now} night={night} onPlant={act.plant} onWater={act.water} onWaterAll={act.waterAll} onHarvest={act.harvest}
+            <GardenScreen s={s} now={now} night={darkScene} onPlant={act.plant} onWater={act.water} onWaterAll={act.waterAll} onHarvest={act.harvest}
               onUnlockBed={act.unlockBed} onIntroDone={act.gardenIntroDone}
               onToggleDeco={(id) => act.simple((c) => toggleDeco(c, id))} onShop={() => { setLootSeg("shop"); setTab("loot"); }} />
           ) : (
           <HiveScreen
-            s={s} now={now} night={night}
+            s={s} now={now} night={darkScene}
             onCollect={act.collect} onComb={act.comb} onUpgrade={act.upgrade} cheer={cheer}
             onToggleDeco={(id) => act.simple((c) => toggleDeco(c, id))} onShop={() => { setLootSeg("shop"); setTab("loot"); }}
             banner={showNotifPrompt ? (

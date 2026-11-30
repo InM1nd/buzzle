@@ -25,7 +25,7 @@ const UP_ICON: Record<UpgradeId, React.ReactNode> = {
 };
 
 interface Props {
-  /** v1.6 event night scene: light text on the scene */
+  /** a dark scene (event night, winter evening): light text on the scene */
   night?: boolean;
   s: GameState;
   now: number;
@@ -292,7 +292,10 @@ export default function HiveScreen({ s, now, onCollect, onComb, onUpgrade, onTog
       </View>
 
       {/* upgrades right on the screen: icon, level, what the next level gives, price */}
-      <Txt v="h3" color={night ? "#FFE9C4" : undefined} style={{ marginTop: 2, marginLeft: 2 }}>{t("hive.upgrades")}</Txt>
+      {/* #76: a title right on the scene art: it follows the backdrop (not the interface theme) and sits on a soft plate */}
+      <View style={[styles.sceneTitle, { backgroundColor: night ? "rgba(28,18,48,0.55)" : "rgba(255,248,234,0.82)" }]}>
+        <Txt v="h3" color={night ? "#FFE9C4" : "#4A2C12"}>{t("hive.upgrades")}</Txt>
+      </View>
       <View style={styles.upGrid}>
         {UPGRADES.map((u) => {
           const lvl = s.upgrades[u.id];
@@ -374,6 +377,7 @@ const styles = themed(() => StyleSheet.create({
   hiveHead: { flexDirection: "row", alignSelf: "stretch", justifyContent: "space-between", alignItems: "center", paddingHorizontal: 14, height: 34 },
   levelChip: { backgroundColor: C.honeyDeep, borderRadius: 14, paddingHorizontal: 12, paddingVertical: 4 },
   lvlCenter: { flex: 1, alignItems: "center", justifyContent: "center" },
+  sceneTitle: { alignSelf: "flex-start", marginTop: 2, paddingHorizontal: 12, paddingVertical: 3, borderRadius: 12 },
   lvlText: { color: "#7A4300", textShadowColor: "rgba(255,255,255,0.8)", textShadowRadius: 4, textShadowOffset: { width: 0, height: 1 } },
   upRow: { flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 12 },
   upIcon: { width: 44, height: 44, borderRadius: 14, backgroundColor: K.bg("#FFF3D6"), alignItems: "center", justifyContent: "center" },

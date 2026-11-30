@@ -5,7 +5,7 @@ import { Animated, Easing, Image, ImageSourcePropType, PanResponder, StyleSheet,
 import { useInsets } from "../platform/insets";
 import { addBackListener } from "../platform/back";
 import {
-  applyPath, Board, Cell, createBoard, shuffleBoard, findBestPath, isJoker, isValidPath, MoveResult, pathColor, PuzzleRules, stepPath,
+  applyPath, Board, Cell, createBoard, shuffleBoard, findBestPath, ICE_BONUS, isJoker, isValidPath, MoveResult, pathColor, PuzzleRules, stepPath,
 } from "../logic/board";
 import { POINTS } from "../logic/event";
 import { boardSize, cellCenter, COLS, fitStretch, hitTest, Pos, ROWS, tileSize } from "../logic/hex";
@@ -125,6 +125,8 @@ const CellView = React.memo(function CellView(props: {
       <Image source={src} resizeMode="stretch" style={{ width: w, height: h }} />
       {p.cell.kind === "bomb" ? <Image source={ART.bomb} resizeMode="stretch" style={{ position: "absolute", left: 0, top: 0, width: w, height: h }} /> : null}
       {p.cell.ghost ? <Ghost w={w} h={h} /> : null}
+      {p.cell.ice ? <Image source={ART.ice} resizeMode="stretch" style={{ position: "absolute", left: 0, top: 0, width: w, height: h }} /> : null}
+      {p.cell.mark ? <Image source={ART.mark} style={{ position: "absolute", right: w * 0.02, top: -h * 0.04, width: w * 0.42, height: w * 0.42 }} /> : null}
       {p.selected ? <Image source={glint ?? src} resizeMode="stretch" style={{ position: "absolute", left: 0, top: 0, width: w, height: h, tintColor: glint ? undefined : "#fff", opacity: 0.22 }} /> : null}
     </>
   );
@@ -450,7 +452,7 @@ export default function GameScreen(props: Props) {
   const eventOn = !!props.rules.ghost;
   // 1.7 winter: event tiles without the ghost are snowflakes (1 each), counted like the pumpkins
   const flakesOn = !eventOn && (props.rules.pumpkinChance ?? 0) > 0;
-  const marksOn = false;
+  const marksOn = !eventOn && (props.rules.markChance ?? 0) > 0;
   const prevPos = useRef(new Map<number, number>()); // cell id -> last y
   const first = useRef(true);
   const busy = useRef(false);
@@ -598,6 +600,10 @@ export default function GameScreen(props: Props) {
     if (res.ghostCaught) sm.ghosts! += 1;
     if (eventOn) setEvPoints(sm.pumpkins! * POINTS.pumpkin + sm.ghosts! * POINTS.ghost);
     else if (flakesOn) setEvPoints(sm.pumpkins!);
+    sm.marks = (sm.marks ?? 0) + res.marks;
+    if (marksOn) setEvPoints(sm.marks);
+    // thawed ice: a light-blue bonus over each cell
+    res.thawed.forEach((tp, j) => { const tc = cellCenter(tp.c, tp.r, s, k); setTimeout(() => addText(tc.x, tc.y - H * 0.2, `+${ICE_BONUS}`, "#3B8BD9"), 160 + 60 * j); });
 
     setCombo(len >= 5 ? comboNow + 1 : 0);
     setScore(sm.score);
@@ -734,7 +740,7 @@ export default function GameScreen(props: Props) {
           <Stat small={narrow} label={t("game.statBest")} value={bestChain ? `${bestChain}` : "–"} a11y={`${t("game.statBest")}: ${bestChain}`} />
           <Stat small={narrow} label={isDaily ? t("game.statToStar") : t("game.statToBest")} icon={ART.starOff} value={isDaily && nextStar === undefined ? "✓" : fmt(toGoal)}
             a11y={`${isDaily ? t("game.statToStar") : t("game.statToBest")}: ${fmt(toGoal)}`} />
-          {flakesOn || marksOn ? <Stat icon={ART.flake} value={`${evPoints}`} color={K.fg("#2E6FA8")} a11y={`${t("win.flakes")}: ${evPoints}`} /> : null}
+          {flakesOn || marksOn ? <Stat icon={marksOn ? ART.mark : ART.flake} value={`${evPoints}`} color={K.fg("#2E6FA8")} a11y={`${t("win.flakes")}: ${evPoints}`} /> : null}
           {eventOn ? <Stat icon={ART.point} value={`${evPoints}`} color={K.fg("#C25E00")} a11y={t("ev.pointsLabel", { n: evPoints })} /> : null}
           {props.dayColor ? (
             <Stat icon={ART.cells[props.dayColor.color]} dim={!props.dayColor.active} value={props.dayColor.active ? "×1.5" : ""}

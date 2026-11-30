@@ -36,7 +36,8 @@ import { activeEvent, DEV_EVENT_MODES, DevEventMode, EventState, eventProgress, 
 export const STATE_VERSION = 5 as const;
 export const STORAGE_KEY = "bzz:state:v1";
 
-export interface DailyResult { stars: number; score: number }
+/** marks: 1.7 winter, the most snowflake marks cleared in one round that day (only a better round pays more) */
+export interface DailyResult { stars: number; score: number; marks?: number }
 /** v1.3 weekly layer (calendar week Mon–Sun, from the never-decreasing game day) */
 export interface Week {
   id: number;
@@ -44,10 +45,12 @@ export interface Week {
   tasks: number;
   chest: boolean;
   weekendBest: number;
+  /** 1.7 winter: the most snowflake marks cleared in one weekend round this week */
+  weekendMarks?: number;
   weekendStars: number;
   freezeBought: boolean;
 }
-export const newWeek = (id: number): Week => ({ id, tasks: 0, chest: false, weekendBest: 0, weekendStars: 0, freezeBought: false });
+export const newWeek = (id: number): Week => ({ id, tasks: 0, chest: false, weekendBest: 0, weekendStars: 0, freezeBought: false, weekendMarks: 0 });
 /** streak freeze price (royal jelly); one per week, at most one in stock (two with the snow bee, see maxFreeze) */
 export const FREEZE_COST = 4;
 export interface GameState {
@@ -193,7 +196,7 @@ export function migrate(raw: unknown, now: number): GameState {
   for (const id of bees) if (typeof rawSkins[id] === "string" && SKIN_BY_ID[rawSkins[id]] && loot.owned.includes(rawSkins[id]) && !RETIRED.includes(rawSkins[id])) beeSkins[id] = rawSkins[id];
   const w = obj(s.week);
   const week: Week = typeof w.id === "number"
-    ? { id: w.id, tasks: Math.max(0, num(w.tasks, 0) | 0), chest: !!w.chest, weekendBest: Math.max(0, num(w.weekendBest, 0)), weekendStars: Math.max(0, Math.min(3, num(w.weekendStars, 0) | 0)), freezeBought: !!w.freezeBought }
+    ? { id: w.id, tasks: Math.max(0, num(w.tasks, 0) | 0), chest: !!w.chest, weekendBest: Math.max(0, num(w.weekendBest, 0)), weekendStars: Math.max(0, Math.min(3, num(w.weekendStars, 0) | 0)), freezeBought: !!w.freezeBought, weekendMarks: Math.max(0, num(w.weekendMarks, 0) | 0) }
     : newWeek(weekOf(Math.max(maxDay, dayNumber(new Date(now)))));
   const rawTasks = obj(s.tasks);
   const ids = Array.isArray(rawTasks.ids) && rawTasks.ids.length === 3 && rawTasks.ids.every((x: unknown) => typeof x === "string" && taskById(x)) ? (rawTasks.ids as string[]) : undefined;
@@ -517,6 +520,8 @@ export interface RoundSummary {
   /** v1.6 event: pumpkin tiles cleared and ghosts caught (free play) */
   pumpkins?: number;
   ghosts?: number;
+  /** 1.7 winter daily / weekend: snowflake marks cleared */
+  marks?: number;
 }
 export interface RoundReward {
   honey: number; stars: number; newStars: number; jelly: number; record: boolean; streak: number;
@@ -547,7 +552,7 @@ export function finishRound(s0: GameState, r: RoundSummary, now: number): { stat
       bombs: s.stats.bombs + r.bombs,
     },
   };
-  let stars = 0, newStars = 0, froze = false;
+  let stars = 0, newStars = 0, froze = false, newMarks = 0;
   const boxes: BoxKind[] = [];
   let extraJelly = 0;
   if (r.mode === "weekend" && isWeekend(today(s, now))) {
@@ -557,13 +562,17 @@ export function finishRound(s0: GameState, r: RoundSummary, now: number): { stat
     if (prev < 1 && stars >= 1) boxes.push("wax");
     if (prev < 2 && stars >= 2) extraJelly += 2;
     if (prev < 3 && stars >= 3) boxes.push("gold");
-    s = { ...s, jelly: s.jelly + extraJelly, week: { ...s.week, weekendStars: Math.max(prev, stars), weekendBest: Math.max(s.week.weekendBest, r.score) } };
+    const prevMarks = s.week.weekendMarks ?? 0;
+    newMarks = Math.max(0, (r.marks ?? 0) - prevMarks);
+    s = { ...s, jelly: s.jelly + extraJelly, week: { ...s.week, weekendStars: Math.max(prev, stars), weekendBest: Math.max(s.week.weekendBest, r.score), weekendMarks: Math.max(prevMarks, r.marks ?? 0) } };
   } else if (r.mode === "daily") {
     const day = today(s, now);
     stars = starsFor(r.score);
     const prev = s.daily.results[day] ?? { stars: 0, score: 0 };
     newStars = Math.max(0, stars - prev.stars);
-    const results: Record<string, DailyResult> = { ...s.daily.results, [day]: { stars: Math.max(prev.stars, stars), score: Math.max(prev.score, r.score) } };
+    newMarks = Math.max(0, (r.marks ?? 0) - (prev.marks ?? 0));
+    const marks = Math.max(prev.marks ?? 0, r.marks ?? 0);
+    const results: Record<string, DailyResult> = { ...s.daily.results, [day]: { stars: Math.max(prev.stars, stars), score: Math.max(prev.score, r.score), ...(marks ? { marks } : {}) } };
     // keep the last 60 days only
     for (const k of Object.keys(results)) if (Number(k) < day - 60) delete results[k];
     let { streak, lastDay, best, freeze } = s.daily;
@@ -597,7 +606,8 @@ export function finishRound(s0: GameState, r: RoundSummary, now: number): { stat
   let flakes = 0;
   const day = today(s, now);
   if (winterId(day) && !ev) {
-    flakes = r.mode === "free" ? (r.pumpkins ?? 0) * FLAKES.tile : newStars * FLAKES.star;
+    // daily / weekend: the snowflake marks pay only what beats the best round of that day / week (replays don't farm them)
+    flakes = r.mode === "free" ? (r.pumpkins ?? 0) * FLAKES.tile : newStars * FLAKES.star + newMarks * FLAKES.mark;
     s = giveFlakes(s, day, flakes);
     if (decemberDate(day)) s = { ...s, winter: { ...s.winter, credits: s.winter.credits + 1 } };
   }

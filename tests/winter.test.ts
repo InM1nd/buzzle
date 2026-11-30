@@ -269,3 +269,21 @@ test("dev date presets: the same time of day on a winter day, Jan 2 of the next 
   assert.deepEqual([j.getFullYear(), j.getMonth(), j.getDate()], [2027, 0, 2]);
   assert.equal(devShift("now", real), 0);
 });
+
+test("#76: daily / weekend snowflake marks pay only above the best round of the day / week (replays don't farm them)", () => {
+  const a = finishRound(veteran(), sum("daily", { score: 500, marks: 4 }), at(2026, 12, 2));
+  assert.equal(a.reward.flakes, 4 * FLAKES.mark);
+  const b = finishRound(a.state, sum("daily", { score: 500, marks: 3 }), at(2026, 12, 2, 13));
+  assert.equal(b.reward.flakes, 0, "a worse replay pays nothing");
+  const c = finishRound(b.state, sum("daily", { score: 500, marks: 6 }), at(2026, 12, 2, 14));
+  assert.equal(c.reward.flakes, 2 * FLAKES.mark, "a better one pays the difference");
+  const next = finishRound(c.state, sum("daily", { score: 500, marks: 2 }), at(2026, 12, 3));
+  assert.equal(next.reward.flakes, 2 * FLAKES.mark, "a new day starts over");
+  // 5 Dec 2026 is a Saturday
+  const w1 = finishRound(veteran(), sum("weekend", { score: 100, marks: 5 }), at(2026, 12, 5));
+  const w2 = finishRound(w1.state, sum("weekend", { score: 100, marks: 5 }), at(2026, 12, 6));
+  assert.equal(w1.reward.flakes, 5 * FLAKES.mark);
+  assert.equal(w2.reward.flakes, 0);
+  const nov = finishRound(veteran(), sum("daily", { score: 500, marks: 4 }), at(2026, 11, 20));
+  assert.equal(nov.reward.flakes, 0, "no snowflakes outside winter");
+});

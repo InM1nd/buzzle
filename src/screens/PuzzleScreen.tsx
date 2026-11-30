@@ -15,6 +15,7 @@ import { Bobbing, Card, CloseBtn, fmt, GameButton, Glow, Overlay, Press, Stars, 
 import { dateLong, days, weekday } from "../ui/format";
 import { activeEvent } from "../logic/event";
 import { winterId } from "../logic/winter";
+import { ICE_BONUS } from "../logic/board";
 /* eslint-disable-next-line @typescript-eslint/no-require-imports */
 const COCOA_ICON = require("../../assets/art/cocoa/topper_marshmallow.webp");
 import { Pt } from "../ui/Fly";
@@ -180,6 +181,8 @@ export default function PuzzleScreen({ s, now, onPlay, onBuyBooster, onClaimTrac
         <Rule img={ART.flame} title={t("pz.r4")} text={t("pz.r4t")} />
         {halloween ? <Rule img={ART.pumpkin} title={t("ev.rPumpkin")} text={t("ev.rPumpkinT")} /> : null}
         {winter ? <Rule img={ART.pumpkin} title={t("win.rFlake")} text={t("win.rFlakeT")} /> : null}
+        {winter ? <Rule img={ART.mark} title={t("win.rMark")} text={t("win.rMarkT")} /> : null}
+        {winter ? <Rule img={ART.cells[3]} overlay={ART.ice} title={t("win.rIce")} text={t("win.rIceT", { n: ICE_BONUS })} /> : null}
         {halloween ? <Rule img={ART.cells[3]} overlay={ART.ghost} title={t("ev.rGhost")} text={t("ev.rGhostT")} /> : null}
       </Card>
       <Overlay visible={pick} onClose={() => setPick(false)}>

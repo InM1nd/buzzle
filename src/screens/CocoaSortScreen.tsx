@@ -6,14 +6,14 @@
  * tilted mug is counter-rotated so its surface stays level. Progress (the current level) lives in the game save (GameState.cocoa).
  * Art: assets/art/cocoa (interface C): the glass is an image drawn over the liquid, the liquid box comes from vessel_layout.json.
  */
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
 import { Animated, Easing, Image, StyleSheet, Text, View } from "react-native";
 import { t, tx } from "../i18n";
 import { Board, CAP, Cup, TRAY, complete, isWon, levelAt, pour, shape, stars, twists } from "../logic/cocoaSort";
 import { addBackListener } from "../platform/back";
 import { useInsets } from "../platform/insets";
 import { ART } from "../ui/art";
-import { Mascot } from "../ui/BeeSprite";
+import { BeeSprite, Hover, Mascot, useTurn } from "../ui/BeeSprite";
 import { GameButton, Overlay, Press, Stars, Txt } from "../ui/components";
 import { useReduceMotion } from "../ui/EventCine";
 import { hError, hLight, hSuccess } from "../ui/haptics";
@@ -28,6 +28,11 @@ const ADD = require("../../assets/art/cocoa/icon_add_mug.webp");
 /** design/art/cocoa-effects-v1 (scripts/import_cocoa_effects.py): steam over a finished drink, honey sparkles when one is done */
 const STEAM = require("../../assets/art/cocoa/steam.webp");
 const SPARKLES = require("../../assets/art/cocoa/sparkles.webp");
+/** #76 (scripts/cocoa_chalk_art.py): a warm light in the middle of the cafe wall with darker edges, so the drinks and the
+ *  glass read against the brown backdrop; the chalkboard on the counter front */
+const WALL = require("../../assets/art/cocoa/wall_light.webp");
+const CHALK = require("../../assets/art/cocoa/chalkboard.webp");
+const CHALK_INK = "#F4F1E8";
 /** side light over the drink (scripts/cocoa_liquid_light.py): dark at the walls, a highlight at 30 % */
 const LIGHT = require("../../assets/art/cocoa/liquid_light.webp");
 /** a finished drink gets its topping (cocoa, sbiten, mint tea, berry morse, honey milk; the two extra drinks have none) */
@@ -38,7 +43,8 @@ const TOPPER = [
 /** drink colours (the first five from vessel_layout.json). No glyphs, so the closest pair must still read with
  *  deuteranopia / protanopia: blue tea (was hibiscus #9C2F3C, next to cocoa) keeps the worst pair at ΔE ≈ 21 */
 const DRINK = ["#824529", "#F3AA24", "#659E57", "#B94769", "#F4DCA7", "#5FB7E5", "#5B5BB0"];
-const FOAM = "#FFFFFF"; // whipped cream: whiter than honey milk, with a grey "?"
+const FOAM = "#FFFFFF";
+const GLASS_BACK = "rgba(255,246,228,0.42)"; // whipped cream: whiter than honey milk, with a grey "?"
 const mixHex = (a: string, b: string, w: number) => {
   const c = (h: string, k: number) => parseInt(h.slice(1 + 2 * k, 3 + 2 * k), 16);
   return `#${[0, 1, 2].map((k) => Math.round(c(a, k) + (c(b, k) - c(a, k)) * w).toString(16).padStart(2, "0")).join("")}`;
@@ -181,7 +187,8 @@ function Glass({ w, h, children }: { w: number; h: number; children?: React.Reac
   const e = (w - i.left - i.right) * DEPTH * 1.3;
   return (
     <View style={{ width: w, height: h }}>
-      <View style={{ position: "absolute", left: i.left, right: i.right, top: i.top - e, bottom: i.bottom, overflow: "hidden", borderBottomLeftRadius: w * 0.07, borderBottomRightRadius: w * 0.07 }}>
+      {/* #76: the glass has a light inside, so an empty mug and the dark drinks don't sink into the brown wall */}
+      <View style={{ position: "absolute", left: i.left, right: i.right, top: i.top - e, bottom: i.bottom, overflow: "hidden", borderBottomLeftRadius: w * 0.07, borderBottomRightRadius: w * 0.07, backgroundColor: GLASS_BACK }}>
         <View style={{ position: "absolute", left: 0, right: 0, top: e, bottom: 0 }}>{children}</View>
       </View>
       <Image source={MUG} style={{ position: "absolute", left: 0, top: 0, width: w, height: h }} />
@@ -298,11 +305,9 @@ export default function CocoaSortScreen({ level, onWin, onExit, flakes }: { leve
   const [intro, setIntro] = useState<string | null>(null);
   const [size, setSize] = useState({ w: 0, h: 0 });
   const [shk, setShk] = useState({ i: -1, n: 0 });
-  const shakeMug = (i: number) => { setShk((v) => ({ i, n: v.n + 1 })); sulk(); };
-  // Zhuzha behind the counter: hops when she gets an order, shakes her head at a wrong pour
-  const zj = useRef(new Animated.Value(0)).current, zx = useRef(new Animated.Value(0)).current;
-  const cheer = () => { zj.setValue(0); Animated.sequence([Animated.timing(zj, { toValue: -18, duration: 160, easing: Easing.out(Easing.quad), useNativeDriver: true }), Animated.spring(zj, { toValue: 0, friction: 4, tension: 120, useNativeDriver: true })]).start(); };
-  const sulk = () => { zx.setValue(0); Animated.timing(zx, { toValue: 1, duration: 380, easing: Easing.linear, useNativeDriver: true }).start(); };
+  const shakeMug = (i: number) => { setShk((v) => ({ i, n: v.n + 1 })); zhu.current?.sulk(); };
+  // Zhuzha over the counter (her own animations, no re-render of the shop): flies to her mug, loops on a win, shakes her head
+  const zhu = useRef<ZhuzhaHandle>(null);
   const p = useRef(new Animated.Value(0)).current;
   const levelRef = useRef(0);
   levelRef.current = n ?? 0;
@@ -326,14 +331,14 @@ export default function CocoaSortScreen({ level, onWin, onExit, flakes }: { leve
     setPlay((pl) => pl && { ...pl, board: pr.after, moves: pl.moves + 1, history: [...pl.history, { board: pr.before, moves: pl.moves }] });
     setPouring(null);
     if (isWon(pr.after)) {
-      hSuccess(); cheer(); setMsg(t("cs.win"));
+      hSuccess(); zhu.current?.win(); setMsg(t("cs.win"));
       const pl = playRef.current;
       if (pl) onWin(levelRef.current, stars(pl.moves + 1, pl.par));
       return;
     }
     if (stuck(pr.after)) { setMsg(t("cs.stuck")); return; }
     const served = pr.after.orders.length < pr.before.orders.length;
-    if (served) { hSuccess(); cheer(); }
+    if (served) { hSuccess(); zhu.current?.serve(); }
     setMsg(served ? t("cs.served") : t("cs.hintPick"));
   }, [onWin]);
 
@@ -402,7 +407,7 @@ export default function CocoaSortScreen({ level, onWin, onExit, flakes }: { leve
   return (
     <View style={{ flex: 1 }}>
       <Image source={BG} style={[StyleSheet.absoluteFill, { width: "100%", height: "100%" }]} resizeMode="cover" />
-      <View style={[StyleSheet.absoluteFill, { backgroundColor: "rgba(40,22,14,0.12)" }]} />
+      <Image source={WALL} resizeMode="stretch" style={[StyleSheet.absoluteFill, { width: "100%", height: "100%" }]} />
       <View style={{ flex: 1, paddingTop: insets.top + 8, paddingBottom: insets.bottom + 6, paddingHorizontal: 12 }}>
         {/* top bar: the same panel as the puzzle (GameScreen): exit · title and level · moves; stars and what keeps them */}
         <View style={ui.hud}>
@@ -447,11 +452,10 @@ export default function CocoaSortScreen({ level, onWin, onExit, flakes }: { leve
               })}
 
               {/* the counter: plank and front panel */}
-              <View style={[ui.counterFront, { top: geo.counter.top, height: FRONT + insets.bottom + 12 }]} />
+              <View style={[ui.counterFront, { top: geo.counter.top, height: FRONT + insets.bottom + 12 }]}>
+                <Image source={CHALK} resizeMode="stretch" style={StyleSheet.absoluteFill} />
+              </View>
               <View style={[ui.counterTop, { top: geo.counter.top - 7 }]} />
-              <Animated.View pointerEvents="none" style={{ position: "absolute", left: geo.counter.zx, top: geo.counter.zy, transform: [{ translateY: zj }, { translateX: zx.interpolate({ inputRange: [0, 0.2, 0.4, 0.6, 0.8, 1], outputRange: [0, -5, 5, -4, 3, 0] }) }] }}>
-                <Mascot size={geo.counter.zs} />
-              </Animated.View>
               <View style={[ui.bubble, { left: geo.counter.bubble.l, width: geo.counter.bubble.r - geo.counter.bubble.l, top: geo.counter.bubble.t, minHeight: Math.min(54, geo.counter.bubble.h), maxHeight: geo.counter.bubble.h }]}>
                 <View style={ui.bubbleTail} />
                 <Txt v="small" numberOfLines={3} style={{ fontSize: 13, lineHeight: 17 }}>{msg}</Txt>
@@ -474,10 +478,12 @@ export default function CocoaSortScreen({ level, onWin, onExit, flakes }: { leve
                   </>
                 );
               })() : null}
+              <Zhuzha ref={zhu} x={geo.counter.zx} y={geo.counter.zy} size={geo.counter.zs} reduce={!!reduce}
+                to={geo.tray ? { x: geo.tray.x + geo.ts / 2 - geo.counter.zs / 2, y: geo.tray.y - geo.counter.zs * 0.75 } : null} w={geo.w} top={geo.counter.top} />
               <View style={[ui.tools, { top: geo.counter.top + 8 }]}>
-                <RoundTool icon={UNDO} badge={play.undos} caption={t("cs.undoT")} label={t("cs.undo", { n: play.undos })} off={!play.undos || !play.history.length || !!pouring} onPress={undo} />
-                <RoundTool icon={ADD} badge={play.added ? 0 : 1} caption={t("cs.mugT")} label={t("cs.addMug", { n: play.added ? 0 : 1 })} off={play.added || won || !!pouring} onPress={addMug} />
-                <RoundTool glyph="↻" caption={t("cs.againT")} label={t("cs.restart")} off={!!pouring} onPress={restart} />
+                <ChalkTool icon={UNDO} badge={play.undos} caption={t("cs.undoT")} label={t("cs.undo", { n: play.undos })} off={!play.undos || !play.history.length || !!pouring} onPress={undo} />
+                <ChalkTool icon={ADD} badge={play.added ? 0 : 1} caption={t("cs.mugT")} label={t("cs.addMug", { n: play.added ? 0 : 1 })} off={play.added || won || !!pouring} onPress={addMug} />
+                <ChalkTool glyph="↻" caption={t("cs.againT")} label={t("cs.restart")} off={!!pouring} onPress={restart} />
               </View>
               {pouring ? <Flying pr={pouring} geo={geo} p={p} /> : null}
             </View>
@@ -511,6 +517,70 @@ export default function CocoaSortScreen({ level, onWin, onExit, flakes }: { leve
     </View>
   );
 }
+
+/* ── Zhuzha ──────────────────────────────────────────────────────────────────────────────────────────────────────
+ * Hovers over the counter with flapping wings and looks around (BeeSprite flap + Hover + useTurn, all native timing).
+ * serve(): flies up to her mug, circles over it and comes back; win(): a loop over the shelves; sulk(): shakes her head.
+ * Paths are sampled into keyframes (like the pour) and run on the native driver. */
+interface ZhuzhaHandle { serve: () => void; win: () => void; sulk: () => void }
+const ZN = 40; // keyframes per flight
+const Zhuzha = React.memo(forwardRef<ZhuzhaHandle, { x: number; y: number; size: number; to: { x: number; y: number } | null; w: number; top: number; reduce: boolean }>(
+  function Zhuzha({ x, y, size, to, w, top, reduce }, ref) {
+    const idle = useTurn(!reduce, 5);
+    const fly = useRef(new Animated.Value(0)).current;
+    const shake = useRef(new Animated.Value(0)).current;
+    const [path, setPath] = useState<"serve" | "win">("serve");
+    const run = useRef<Animated.CompositeAnimation | null>(null);
+    const tracks = useMemo(() => {
+      const qs = Array.from({ length: ZN + 1 }, (_, k) => k / ZN);
+      const ease = (t: number) => (t < 0.5 ? 2 * t * t : 1 - (2 - 2 * t) ** 2 / 2);
+      const facing = (pts: { x: number; y: number }[]) => pts.map((p, k) => {
+        const dx = pts[Math.min(ZN, k + 1)].x - pts[Math.max(0, k - 1)].x;
+        return { ...p, turn: Math.max(-0.95, Math.min(0.95, dx / (size * 0.12))) };
+      });
+      // serve: out on an arc (0–0.4), a small circle over her mug (0.4–0.7), back (0.7–1)
+      const tx = to ? to.x - x : 0, ty = to ? to.y - y : 0;
+      const serve = facing(qs.map((q) => {
+        if (q <= 0.4) { const e = ease(q / 0.4); return { x: tx * e, y: ty * e - size * 0.5 * Math.sin(Math.PI * e) }; }
+        if (q <= 0.7) { const a = ((q - 0.4) / 0.3) * Math.PI * 2; return { x: tx + Math.sin(a) * size * 0.22, y: ty - (1 - Math.cos(a)) * size * 0.12 }; }
+        const e = ease((q - 0.7) / 0.3); return { x: tx * (1 - e), y: ty * (1 - e) - size * 0.35 * Math.sin(Math.PI * e) };
+      }));
+      // win: up to the middle of the shop, a loop over the shelves, back down; never past the screen edges
+      const cx = w / 2 - size / 2 - x, rx = Math.min(w / 2 - size * 0.6, size * 1.6), h0 = top * 0.5, ry = top * 0.2;
+      const win = facing(qs.map((q) => {
+        const e = Math.min(1, Math.sin(Math.PI * q) * 1.6), a = 2 * Math.PI * q;
+        const px = e * (cx + rx * Math.sin(a));
+        return { x: Math.max(-x, Math.min(w - size - x, px)), y: -e * (h0 + ry * Math.cos(a)) };
+      }));
+      const tr = (f: { x: number; y: number; turn: number }[], k: "x" | "y" | "turn") => ({ inputRange: qs, outputRange: f.map((p) => p[k]), extrapolate: "clamp" as const });
+      return { serve: { x: tr(serve, "x"), y: tr(serve, "y"), turn: tr(serve, "turn") }, win: { x: tr(win, "x"), y: tr(win, "y"), turn: tr(win, "turn") } };
+    }, [to, x, y, size, w, top]);
+    const go = (kind: "serve" | "win") => {
+      if (reduce || (kind === "serve" && !to)) return;
+      run.current?.stop();
+      setPath(kind); fly.setValue(0);
+      run.current = Animated.timing(fly, { toValue: 1, duration: kind === "serve" ? 1500 : 2200, easing: Easing.linear, useNativeDriver: true });
+      run.current.start();
+    };
+    useImperativeHandle(ref, () => ({
+      serve: () => go("serve"), win: () => go("win"),
+      sulk: () => { shake.setValue(0); Animated.timing(shake, { toValue: 1, duration: 380, easing: Easing.linear, useNativeDriver: true }).start(); },
+    }));
+    const tk = tracks[path];
+    const flying = fly.interpolate({ inputRange: [0, 0.02, 0.98, 1], outputRange: [0, 1, 1, 0] });
+    // while flying the flight decides where she faces, otherwise she looks around by herself
+    const turn = Animated.add(Animated.multiply(idle, Animated.subtract(1, flying)), Animated.multiply(fly.interpolate(tk.turn), flying));
+    return (
+      <Animated.View pointerEvents="none" style={{
+        position: "absolute", left: x, top: y,
+        transform: [{ translateX: Animated.add(fly.interpolate(tk.x), shake.interpolate({ inputRange: [0, 0.2, 0.4, 0.6, 0.8, 1], outputRange: [0, -5, 5, -4, 3, 0] })) }, { translateY: fly.interpolate(tk.y) }],
+      }}>
+        <Hover amp={reduce ? 0 : 4} sway={reduce ? 0 : 3} period={1900}>
+          {reduce ? <Mascot size={size} /> : <BeeSprite id="zhuzha" size={size} turn={turn} seed={2} />}
+        </Hover>
+      </Animated.View>
+    );
+  }));
 
 /* ── the pour ──────────────────────────────────────────────────────────────────────────────────────────────────────
  * Everything is a function of the progress q: 0–1 the lifted mug flies over the target on a small arc and starts tilting,
@@ -690,15 +760,15 @@ function TrayBadge({ orders, total, x, y }: { orders: Cup[]; total: number; x: n
   );
 }
 
-/** a round tool on the counter front: undo / one more mug (with what's left) / start over */
-function RoundTool({ icon, glyph, badge, caption, label, off, onPress }: { icon?: number; glyph?: string; badge?: number; caption: string; label: string; off: boolean; onPress: () => void }) {
+/** a tool on the chalkboard: a chalk-drawn sign with its icon, name and what's left */
+function ChalkTool({ icon, glyph, badge, caption, label, off, onPress }: { icon?: number; glyph?: string; badge?: number; caption: string; label: string; off: boolean; onPress: () => void }) {
   return (
-    <Press onPress={off ? undefined : onPress} disabled={off} style={{ alignItems: "center", width: 74, opacity: off ? 0.5 : 1 }} accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ disabled: off }}>
-      <View style={ui.round}>
-        {icon ? <Image source={icon} style={{ width: 26, height: 26, tintColor: "#5A3418" }} /> : <Text style={[F.black, { fontSize: 24, lineHeight: 28, color: "#5A3418" }]}>{glyph}</Text>}
-        {badge !== undefined ? <View style={ui.roundBadge}><Text style={[F.black, { fontSize: 11, lineHeight: 13, color: "#fff" }]}>{badge}</Text></View> : null}
+    <Press onPress={off ? undefined : onPress} disabled={off} scaleTo={0.94} style={[ui.chalkBtn, { opacity: off ? 0.38 : 1 }]} accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ disabled: off }}>
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
+        {icon ? <Image source={icon} style={{ width: 22, height: 22, tintColor: CHALK_INK }} /> : <Text style={[F.black, ui.chalkText, { fontSize: 20, lineHeight: 22 }]}>{glyph}</Text>}
+        {badge !== undefined ? <View style={ui.chalkBadge}><Text style={[F.black, ui.chalkText, { fontSize: 11, lineHeight: 13 }]}>{badge}</Text></View> : null}
       </View>
-      <Text style={[F.xbold, { fontSize: 11, lineHeight: 14, color: "#FFE9C8", marginTop: 3 }]} numberOfLines={1}>{caption}</Text>
+      <Text style={[F.black, ui.chalkText, { fontSize: 12, lineHeight: 15 }]} numberOfLines={1}>{caption}</Text>
     </Press>
   );
 }
@@ -712,10 +782,11 @@ const ui = themed(() => StyleSheet.create({
   starRow: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, marginTop: 6 },
   chip: { backgroundColor: K.bg("#fff"), borderRadius: 14, paddingHorizontal: 14, paddingVertical: 6, maxWidth: "100%", ...shadow, ...(isNight() ? { borderWidth: 1.5, borderColor: C.cardEdge } : null) },
   counterTop: { position: "absolute", left: -12, right: -12, height: 14, borderRadius: 6, backgroundColor: "#B7713C", borderBottomWidth: 4, borderBottomColor: "#7A431F", ...shadow },
-  counterFront: { position: "absolute", left: -12, right: -12, backgroundColor: "#6E3B1C", borderTopWidth: 2, borderTopColor: "#8C4E26" },
-  tools: { position: "absolute", left: 0, right: 0, flexDirection: "row", justifyContent: "center", gap: 14 },
-  round: { width: 48, height: 48, borderRadius: 24, backgroundColor: "#FFF3DC", alignItems: "center", justifyContent: "center", borderWidth: 2, borderColor: "#E7B87A", ...shadow },
-  roundBadge: { position: "absolute", right: -4, bottom: -3, minWidth: 18, height: 18, borderRadius: 9, paddingHorizontal: 4, backgroundColor: "#E0752B", borderWidth: 1.5, borderColor: "#fff", alignItems: "center", justifyContent: "center" },
+  counterFront: { position: "absolute", left: -12, right: -12, overflow: "hidden", backgroundColor: "#26322C", borderTopWidth: 5, borderTopColor: "#8C5A2B" },
+  tools: { position: "absolute", left: 10, right: 10, flexDirection: "row", justifyContent: "center", gap: 10 },
+  chalkBtn: { flex: 1, maxWidth: 118, alignItems: "center", justifyContent: "center", gap: 1, height: 52, paddingHorizontal: 6, borderRadius: 13, borderWidth: 2, borderColor: "rgba(244,241,232,0.78)", backgroundColor: "rgba(244,241,232,0.06)" },
+  chalkText: { color: CHALK_INK, textShadowColor: "rgba(244,241,232,0.45)", textShadowRadius: 3, textShadowOffset: { width: 0, height: 0 } },
+  chalkBadge: { minWidth: 20, height: 20, borderRadius: 10, paddingHorizontal: 4, borderWidth: 1.5, borderColor: "rgba(244,241,232,0.78)", alignItems: "center", justifyContent: "center" },
   bubble: { position: "absolute", justifyContent: "center", backgroundColor: K.bg("#FFFDF7"), borderRadius: 16, paddingHorizontal: 12, paddingVertical: 7, borderWidth: 2, borderColor: K.bd("#F0D9B5"), ...shadow },
   bubbleTail: { position: "absolute", left: -7, top: "50%", marginTop: -6, width: 12, height: 12, backgroundColor: K.bg("#FFFDF7"), borderLeftWidth: 2, borderBottomWidth: 2, borderColor: K.bd("#F0D9B5"), transform: [{ rotate: "45deg" }] },
   badge: { flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 7, paddingVertical: 2, borderRadius: 10, backgroundColor: K.bg("#FFFDF7"), borderWidth: 1.5, borderColor: K.bd("#F0D9B5") },

@@ -500,7 +500,7 @@ export default function CocoaSortScreen({ level, onWin, onExit, flakes }: { leve
                 );
               })() : null}
               <Zhuzha ref={zhu} x={geo.counter.zx} y={geo.counter.zy} size={geo.counter.zs} reduce={!!reduce}
-                to={geo.tray ? { x: geo.tray.x + geo.ts / 2 - geo.counter.zs / 2, y: geo.tray.y - geo.counter.zs * 0.75 } : null} w={geo.w} top={geo.counter.top} />
+                toX={geo.tray ? geo.tray.x + geo.ts / 2 - geo.counter.zs / 2 : null} toY={geo.tray ? geo.tray.y - geo.counter.zs * 0.75 : null} w={geo.w} top={geo.counter.top} />
               <View style={[ui.tools, { top: geo.counter.top + 8 }]}>
                 <ChalkTool icon={UNDO} badge={play.undos} caption={t("cs.undoT")} label={t("cs.undo", { n: play.undos })} off={!play.undos || !play.history.length || !!pouring} onPress={undo} />
                 <ChalkTool icon={ADD} badge={play.added ? 0 : 1} caption={t("cs.mugT")} label={t("cs.addMug", { n: play.added ? 0 : 1 })} off={play.added || won || !!pouring} onPress={addMug} />
@@ -545,8 +545,9 @@ export default function CocoaSortScreen({ level, onWin, onExit, flakes }: { leve
  * Paths are sampled into keyframes (like the pour) and run on the native driver. */
 interface ZhuzhaHandle { serve: () => void; win: () => void; sulk: () => void }
 const ZN = 40; // keyframes per flight
-const Zhuzha = React.memo(forwardRef<ZhuzhaHandle, { x: number; y: number; size: number; to: { x: number; y: number } | null; w: number; top: number; reduce: boolean }>(
-  function Zhuzha({ x, y, size, to, w, top, reduce }, ref) {
+const Zhuzha = React.memo(forwardRef<ZhuzhaHandle, { x: number; y: number; size: number; toX: number | null; toY: number | null; w: number; top: number; reduce: boolean }>(
+  function Zhuzha({ x, y, size, toX, toY, w, top, reduce }, ref) {
+    const to = toX === null || toY === null ? null : { x: toX, y: toY };
     const idle = useTurn(!reduce, 5);
     const fly = useRef(new Animated.Value(0)).current;
     const shake = useRef(new Animated.Value(0)).current;
@@ -575,7 +576,7 @@ const Zhuzha = React.memo(forwardRef<ZhuzhaHandle, { x: number; y: number; size:
       }));
       const tr = (f: { x: number; y: number; turn: number }[], k: "x" | "y" | "turn") => ({ inputRange: qs, outputRange: f.map((p) => p[k]), extrapolate: "clamp" as const });
       return { serve: { x: tr(serve, "x"), y: tr(serve, "y"), turn: tr(serve, "turn") }, win: { x: tr(win, "x"), y: tr(win, "y"), turn: tr(win, "turn") } };
-    }, [to, x, y, size, w, top]);
+    }, [toX, toY, x, y, size, w, top]); // eslint-disable-line react-hooks/exhaustive-deps
     const go = (kind: "serve" | "win") => {
       if (reduce || (kind === "serve" && !to)) return;
       run.current?.stop();

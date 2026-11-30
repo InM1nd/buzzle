@@ -16,6 +16,7 @@ import { ART } from "../ui/art";
 import { BeeSprite, Hover, Mascot, useTurn } from "../ui/BeeSprite";
 import { GameButton, Overlay, Press, Stars, Txt } from "../ui/components";
 import { useReduceMotion } from "../ui/EventCine";
+import { USE_NATIVE_DRIVER } from "../ui/anim";
 import { hError, hLight, hSuccess } from "../ui/haptics";
 import { C, F, isNight, K, shadow, themed } from "../ui/theme";
 
@@ -149,12 +150,13 @@ function Surface({ cx, cy, w, d, color, opacity }: { cx: Num; cy: Num; w: Num; d
 
 /** the drinks in an upright mug: bands from the bottom, bent seams, side light, the visible surface on top.
  *  `extra` is a block being poured in (animated height) */
-function Liquid({ cup, hidden, u, W, extra }: { cup: Cup; hidden: number; u: number; W: number; extra?: { color: number; h: Animated.AnimatedInterpolation<number> | Animated.Value } }) {
+function Liquid({ cup, hidden, u, W, extra }: { cup: Cup; hidden: number; u: number; W: number; extra?: Extra }) {
   const n = cup.length;
   if (!n && !extra) return null;
   const H = CAP * u, d = W; // the liquid box is W × H; surface y counts from its top
   const y = (k: number) => H - k * u;
   const top = extra ? Animated.subtract(y(n), extra.h) : y(n);
+  const lightH = n * u + (extra?.full ?? 0); // the side light spans the drink, growing with the poured block (scaled, not resized)
   return (
     <View style={StyleSheet.absoluteFill}>
       {cup.map((c, k) => (
@@ -163,7 +165,8 @@ function Liquid({ cup, hidden, u, W, extra }: { cup: Cup; hidden: number; u: num
         </View>
       ))}
       {extra ? (
-        <Animated.View style={{ position: "absolute", left: 0, right: 0, top, height: extra.h, backgroundColor: DRINK[extra.color] }} />
+        <Animated.View style={{ position: "absolute", left: 0, right: 0, top: y(n) - extra.full, height: extra.full, backgroundColor: DRINK[extra.color],
+          transformOrigin: "50% 100%", transform: [{ scaleY: Animated.multiply(extra.h, 1 / Math.max(1, extra.full)) }] }} />
       ) : null}
       {/* seams: the upper drink bulges a little into the lower one, with a light line */}
       {cup.slice(1).map((c, j) => (
@@ -173,7 +176,8 @@ function Liquid({ cup, hidden, u, W, extra }: { cup: Cup; hidden: number; u: num
         </React.Fragment>
       ))}
       {extra && n ? <Ellipse cx={W / 2} cy={y(n)} w={W} h={W * BEND} d={d} color={DRINK[extra.color]} opacity={extra.h.interpolate({ inputRange: [0, 2], outputRange: [0, 1], extrapolate: "clamp" })} /> : null}
-      <Animated.Image source={LIGHT} resizeMode="stretch" style={{ position: "absolute", left: 0, width: W, top, bottom: 0 }} />
+      <Animated.Image source={LIGHT} resizeMode="stretch" style={{ position: "absolute", left: 0, width: W, top: H - lightH, height: lightH,
+        transformOrigin: "50% 100%", transform: extra ? [{ scaleY: Animated.multiply(Animated.add(extra.h, n * u), 1 / lightH) }] : [] }} />
       {n ? <Surface cx={W / 2} cy={y(n)} w={W} d={d} color={paint(cup[n - 1], n - 1 < hidden)} /> : null}
       {extra ? <Surface cx={W / 2} cy={top} w={W} d={d} color={DRINK[extra.color]} opacity={extra.h.interpolate({ inputRange: [0, 2], outputRange: [0, 1], extrapolate: "clamp" })} /> : null}
     </View>
@@ -197,9 +201,9 @@ function Glass({ w, h, children }: { w: number; h: number; children?: React.Reac
 }
 
 /** a mug on the shelf. `extra` is a block of drink being poured in (animated height). */
-function Mug({ cup, hidden, ice, w, h, selected, extra, onPress, index, shake, want, label, burst }: {
+const Mug = React.memo(function Mug({ cup, hidden, ice, w, h, selected, extra, onPick, index, shake, want, label, burst }: {
   cup: Cup; hidden: number; ice: number; w: number; h: number; selected: boolean; index: number; shake: number;
-  extra?: { color: number; h: Animated.AnimatedInterpolation<number> | Animated.Value }; onPress: () => void;
+  extra?: Extra; onPick: (index: number) => void;
   /** Zhuzha's mug: the order it waits for, drawn faintly under what's already in */
   want?: Cup; label?: string;
   /** a counter that, when it changes, sparkles the mug (Zhuzha's mug when an order is served) */
@@ -220,7 +224,11 @@ function Mug({ cup, hidden, ice, w, h, selected, extra, onPress, index, shake, w
   }, [done, pop]);
   // honey sparkles when a drink is done (or an order served)
   const spk = useRef(new Animated.Value(1)).current;
-  const spark = () => { spk.setValue(0); Animated.timing(spk, { toValue: 1, duration: 900, easing: Easing.out(Easing.quad), useNativeDriver: true }).start(); };
+  const [sparking, setSparking] = useState(false);
+  const spark = () => {
+    setSparking(true); spk.setValue(0);
+    Animated.timing(spk, { toValue: 1, duration: 900, easing: Easing.out(Easing.quad), useNativeDriver: true }).start(() => setSparking(false));
+  };
   const lastBurst = useRef(burst);
   useEffect(() => { if (burst !== lastBurst.current) { lastBurst.current = burst; spark(); } }, [burst]);
   // that won't fit: a short head shake
@@ -234,7 +242,7 @@ function Mug({ cup, hidden, ice, w, h, selected, extra, onPress, index, shake, w
   const hop = pop.interpolate({ inputRange: [0, 0.35, 0.7, 1], outputRange: [0, -10, 0, 0], extrapolate: "clamp" });
   const a11y = cup.length ? cup.map((c, k) => (k < hidden ? t("cs.hidden") : tx(`cs.d${c}`))).join(", ") : t("cs.empty");
   return (
-    <Press onPress={onPress} scaleTo={0.97} haptic={false} accessibilityRole="button" accessibilityLabel={label ?? t("cs.mugA11y", { i: index + 1, layers: a11y })} accessibilityState={{ selected }}>
+    <Press onPress={() => onPick(index)} scaleTo={0.97} haptic={false} accessibilityRole="button" accessibilityLabel={label ?? t("cs.mugA11y", { i: index + 1, layers: a11y })} accessibilityState={{ selected }}>
       <Animated.View style={{ transform: [{ translateX: shakeX }, { translateY: Animated.add(lift, hop) }] }}>
         <Glass w={w} h={h}>
           {/* the layers still to pour: the drink's colour in a dashed white frame, readable on day and night backdrops */}
@@ -260,15 +268,17 @@ function Mug({ cup, hidden, ice, w, h, selected, extra, onPress, index, shake, w
           </Animated.View>
         ) : null}
         {done ? <Steam w={w} h={h} /> : null}
-        <Animated.Image source={SPARKLES} style={{
+        {sparking ? <Animated.Image source={SPARKLES} style={{
           position: "absolute", left: 0, top: -h * 0.06, width: w, height: w, // inside the cell: nothing may stick out past the screen edge
           opacity: spk.interpolate({ inputRange: [0, 0.15, 1], outputRange: [0, 1, 0] }),
           transform: [{ scale: spk.interpolate({ inputRange: [0, 1], outputRange: [0.6, 1.12] }) }],
-        }} />
+        }} /> : null}
       </Animated.View>
     </Press>
   );
-}
+}, (a, b) => a.cup.join() === b.cup.join() && a.hidden === b.hidden && a.ice === b.ice && a.w === b.w && a.h === b.h && a.selected === b.selected
+  && a.extra === b.extra && a.onPick === b.onPick && a.index === b.index && a.shake === b.shake && (a.want ?? []).join() === (b.want ?? []).join()
+  && a.label === b.label && a.burst === b.burst);
 
 /** slow steam over a finished drink (still and faint with reduced motion) */
 function Steam({ w, h }: { w: number; h: number }) {
@@ -290,6 +300,8 @@ function Steam({ w, h }: { w: number; h: number }) {
   );
 }
 
+/** a block of drink being poured into a mug: its colour, its animated height and the height it ends with */
+type Extra = { color: number; h: Animated.AnimatedInterpolation<number> | Animated.Value; full: number };
 interface Pouring { from: number; to: number; count: number; color: number; before: Board; after: Board }
 
 /** level: the saved current level; onWin: the level was solved with these stars (App credits it and moves the save on);
@@ -370,9 +382,9 @@ export default function CocoaSortScreen({ level, onWin, onExit, flakes }: { leve
     p.setValue(0);
     // easing is baked into the pour track (usePourTrack), the clock runs linearly
     Animated.sequence([
-      Animated.timing(p, { toValue: 1, duration: 420, easing: Easing.linear, useNativeDriver: false }),
-      Animated.timing(p, { toValue: 2, duration: 480 + 170 * m.count, easing: Easing.linear, useNativeDriver: false }),
-      Animated.timing(p, { toValue: 3, duration: 380, easing: Easing.linear, useNativeDriver: false }),
+      Animated.timing(p, { toValue: 1, duration: 420, easing: Easing.linear, useNativeDriver: USE_NATIVE_DRIVER }),
+      Animated.timing(p, { toValue: 2, duration: 480 + 170 * m.count, easing: Easing.linear, useNativeDriver: USE_NATIVE_DRIVER }),
+      Animated.timing(p, { toValue: 3, duration: 380, easing: Easing.linear, useNativeDriver: USE_NATIVE_DRIVER }),
     ]).start(() => finishPour(pr));
   };
 
@@ -399,6 +411,17 @@ export default function CocoaSortScreen({ level, onWin, onExit, flakes }: { leve
     const id = setTimeout(() => setWinUp(true), reduce ? 0 : 800);
     return () => clearTimeout(id);
   }, [wonNow, pouring, reduce]);
+
+  // stable for the memoized mugs: a tap goes to the latest choose(); the poured block is made once per pour
+  const chooseRef = useRef(choose);
+  chooseRef.current = choose;
+  const pick = useCallback((i: number) => chooseRef.current(i), []);
+  const pourExtra = useMemo<Extra | undefined>(() => {
+    if (!pouring || !geo) return undefined;
+    const full = pouring.count * (pouring.to === TRAY ? inner(geo.ts, geo.ts) : inner(geo.cw, geo.ch)).u;
+    // the target's new block grows a moment after the stream starts (same timing as the stream in usePourTrack)
+    return { color: pouring.color, full, h: p.interpolate({ inputRange: [0, 1.08, 1.95, 3], outputRange: [0, 0, full, full], extrapolate: "clamp" }) };
+  }, [pouring, geo, p]);
 
   if (n === null || !play || !board) return <View style={{ flex: 1, backgroundColor: "#3B2418" }} />;
   const won = isWon(board);
@@ -440,13 +463,12 @@ export default function CocoaSortScreen({ level, onWin, onExit, flakes }: { leve
               {board.cups.map((cup, i) => {
                 const pr = pouring;
                 const shown = pr ? pr.before : board;
-                const full = pr ? pr.count * inner(geo.cw, geo.ch).u : 0;
                 // the target's new block grows a moment after the stream starts (same timing as the stream in usePourTrack)
-                const extra = pr && pr.to === i ? { color: pr.color, h: p.interpolate({ inputRange: [0, 1.08, 1.95, 3], outputRange: [0, 0, full, full], extrapolate: "clamp" }) } : undefined;
+                const extra = pr && pr.to === i ? pourExtra : undefined;
                 return (
                   <View key={i} style={{ position: "absolute", left: geo.pos[i].x, top: geo.pos[i].y, opacity: pr && pr.from === i ? 0 : 1 }}>
                     <Mug cup={shown.cups[i]} hidden={shown.hidden[i]} ice={shown.ice[i]} w={geo.cw} h={geo.ch} index={i}
-                      selected={sel === i} extra={extra} onPress={() => choose(i)} shake={shk.i === i ? shk.n : 0} />
+                      selected={sel === i} extra={extra} onPick={pick} shake={shk.i === i ? shk.n : 0} />
                   </View>
                 );
               })}
@@ -463,15 +485,14 @@ export default function CocoaSortScreen({ level, onWin, onExit, flakes }: { leve
               {geo.tray ? (() => {
                 const pr = pouring;
                 const shown = pr ? pr.before : board;
-                const tu = inner(geo.ts, geo.ts).u;
-                const extra = pr && pr.to === TRAY ? { color: pr.color, h: p.interpolate({ inputRange: [0, 1.08, 1.95, 3], outputRange: [0, 0, pr.count * tu, pr.count * tu], extrapolate: "clamp" }) } : undefined;
+                const extra = pr && pr.to === TRAY ? pourExtra : undefined;
                 const want = shown.orders[0];
                 const total = shape(n).orders.length;
                 return (
                   <>
                     <View style={{ position: "absolute", left: geo.tray.x, top: geo.tray.y }}>
                       <Mug cup={shown.recipe} hidden={0} ice={0} w={geo.ts} h={geo.ts} index={TRAY} selected={false} extra={extra} want={want}
-                        onPress={() => choose(TRAY)} shake={shk.i === TRAY ? shk.n : 0} burst={total - board.orders.length}
+                        onPick={pick} shake={shk.i === TRAY ? shk.n : 0} burst={total - board.orders.length}
                         label={want ? t("cs.trayA11y", { want: want.map((c) => tx(`cs.d${c}`)).join(", "), have: shown.recipe.length }) : t("cs.ordersDone")} />
                     </View>
                     <TrayBadge orders={shown.orders} total={total} x={geo.tray.x + geo.ts / 2} y={geo.tray.y - 4} />
@@ -702,7 +723,9 @@ function Flying({ pr, geo, p }: { pr: Pouring; geo: Geo; p: Animated.Value }) {
   const colorOf = (c: number) => (c < pr.before.hidden[pr.from] ? FOAM : DRINK[cup[c]]);
   return (
     <>
-      <Animated.View pointerEvents="none" style={{ position: "absolute", left: P.x - sw / 2, top: sTop, width: sw, height: sH, borderRadius: sw / 2, backgroundColor: DRINK[pr.color], opacity: on, overflow: "hidden" }}>
+      {/* the stream: a 100 px column moved and stretched (transforms only: the pour runs on the native driver) */}
+      <Animated.View pointerEvents="none" style={{ position: "absolute", left: P.x - sw / 2, top: 0, width: sw, height: 100, borderRadius: sw / 2, backgroundColor: DRINK[pr.color], opacity: on, overflow: "hidden",
+        transformOrigin: "50% 0%", transform: [{ translateY: sTop }, { scaleY: Animated.multiply(sH, 0.01) }] }}>
         <View style={{ position: "absolute", left: sw * 0.22, top: 0, bottom: 0, width: sw * 0.22, borderRadius: sw, backgroundColor: "rgba(255,255,255,0.4)" }} />
       </Animated.View>
       <Animated.View pointerEvents="none" style={{ position: "absolute", left: P.x - s * 0.17, width: s * 0.34, height: s * 0.07, borderRadius: s, backgroundColor: "rgba(255,255,255,0.4)", opacity: ripple, transform: [{ translateY: p.interpolate(track((f) => f.surface - s * 0.035)) }] }} />
@@ -713,10 +736,10 @@ function Flying({ pr, geo, p }: { pr: Pouring; geo: Geo; p: Animated.Value }) {
         <Glass w={s} h={s}>
           {/* screen-aligned frame (counter-rotated about the liquid box centre): horizontal bands, each from its top down */}
           <Animated.View style={{ position: "absolute", left: -s, right: -s, top: -s, bottom: -s, transform: [{ rotate: p.interpolate(deg((f) => -f.rot)) }] }}>
-            <Animated.View style={{ position: "absolute", left: 0, right: 0, bottom: 0, top: top(0), backgroundColor: DRINK[pr.color] }} />
+            <Animated.View style={{ position: "absolute", left: 0, right: 0, top: 0, height: 3 * s, backgroundColor: DRINK[pr.color], transform: [{ translateY: top(0) }] }} />
             {Array.from({ length: keep }, (_, j) => {
               const c = keep - 1 - j; // kept layer index from the bottom
-              return <Animated.View key={j} style={{ position: "absolute", left: 0, right: 0, bottom: 0, top: top(j + 1), backgroundColor: colorOf(c) }} />;
+              return <Animated.View key={j} style={{ position: "absolute", left: 0, right: 0, top: 0, height: 3 * s, backgroundColor: colorOf(c), transform: [{ translateY: top(j + 1) }] }} />;
             })}
             {/* seams between the kept layers (and under the poured block), on the same horizontal lines */}
             {Array.from({ length: keep }, (_, j) => {
@@ -731,8 +754,8 @@ function Flying({ pr, geo, p }: { pr: Pouring; geo: Geo; p: Animated.Value }) {
               );
             })}
             {/* side light, in the mug's own frame, only where there's drink */}
-            <Animated.View style={{ position: "absolute", left: 0, right: 0, bottom: 0, top: top(0), overflow: "hidden" }}>
-              <Animated.View style={{ position: "absolute", left: 0, width: 2 * hw + 2 * s, height: 2 * hh + 2 * s, top: Animated.multiply(top(0), -1), transform: [{ rotate: p.interpolate(deg((f) => f.rot)) }] }}>
+            <Animated.View style={{ position: "absolute", left: 0, right: 0, top: 0, height: 3 * s, overflow: "hidden", transform: [{ translateY: top(0) }] }}>
+              <Animated.View style={{ position: "absolute", left: 0, top: 0, width: 2 * hw + 2 * s, height: 2 * hh + 2 * s, transform: [{ translateY: Animated.multiply(top(0), -1) }, { rotate: p.interpolate(deg((f) => f.rot)) }] }}>
                 <Image source={LIGHT} resizeMode="stretch" style={{ position: "absolute", left: s, top: s, width: 2 * hw, height: 2 * hh }} />
               </Animated.View>
             </Animated.View>

@@ -1,5 +1,5 @@
 import { t } from "../i18n";
-import { RoundBoosters, RoundMode, weekendOpen } from "../logic/game";
+import { COCOA_FROM, RoundBoosters, RoundMode, weekendOpen } from "../logic/game";
 import { BoosterId, BOOSTERS, SHOP_BOOSTER } from "../logic/loot";
 import { WEEKEND_MOVES, WEEKEND_STARS } from "../logic/day";
 import { BOOSTER_ART } from "../ui/lootUi";
@@ -14,7 +14,7 @@ import { C, F, shadow, K, themed, activeCard, isNight } from "../ui/theme";
 import { Bobbing, Card, CloseBtn, fmt, GameButton, Glow, Overlay, Press, Stars, Txt, useTopPad, useBottomPad, FitTxt, fitSize } from "../ui/components";
 import { dateLong, days, weekday } from "../ui/format";
 import { activeEvent } from "../logic/event";
-import { winterId } from "../logic/winter";
+import { decemberDate, winterId } from "../logic/winter";
 import { ICE_BONUS } from "../logic/board";
 /* eslint-disable-next-line @typescript-eslint/no-require-imports */
 const COCOA_ICON = require("../../assets/art/cocoa/topper_marshmallow.webp");
@@ -170,6 +170,11 @@ export default function PuzzleScreen({ s, now, onPlay, onBuyBooster, onClaimTrac
           <ModeCard icon={<Image source={COCOA_ICON} style={{ width: 38, height: 38 }} resizeMode="contain" />} title={t("cs.title")} sub={t("cs.sub")}
             extra={s.cocoa.level ? <Txt v="tiny" color={K.fg("#8A5A2B")}>{t("cs.level", { n: s.cocoa.level + 1 })}</Txt> : null}
             bg={K.bg("#FFF1DA")} border={K.bd("#E2B878")} button={{ title: t("pz.play"), color: "honey", onPress: onCocoa, label: t("cs.title") }} />
+        ) : winter ? (
+          /* not open yet (before 20 Dec, or 1.7.0 where it is off): a locked card with the opening date, so players know it is coming */
+          <ModeCard icon={<Image source={COCOA_ICON} style={{ width: 38, height: 38, opacity: 0.6 }} resizeMode="contain" />} title={t("cs.title")} sub={t("cs.sub")}
+            bg={K.bg("#FFF1DA")} border={K.bd("#EAD3B0")}
+            button={{ title: decemberDate(d) && decemberDate(d) < COCOA_FROM ? t("cs.from", { n: COCOA_FROM }) : t("cs.soon"), color: "grey", disabled: true, onPress: () => {}, label: t("cs.title") }} />
         ) : null}
       </View>
 

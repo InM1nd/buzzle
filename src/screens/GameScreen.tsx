@@ -134,7 +134,7 @@ const CellView = React.memo(function CellView(props: {
       {p.cell.kind === "bomb" ? <Image source={ART.bomb} resizeMode="stretch" style={{ position: "absolute", left: 0, top: 0, width: w, height: h }} /> : null}
       {p.cell.ghost ? <Ghost w={w} h={h} /> : null}
       {p.cell.ice ? <Image source={ART.ice} resizeMode="stretch" style={{ position: "absolute", left: 0, top: 0, width: w, height: h }} /> : null}
-      {p.cell.mark ? <Image source={ART.mark} resizeMode="contain" style={{ position: "absolute", right: w * 0.02, bottom: -h * 0.03, width: w * 0.34, height: w * 0.34 }} /> : null}
+      {p.cell.mark ? <Image source={ART.mark} resizeMode="contain" style={{ position: "absolute", right: w * 0.01, top: -h * 0.05, width: w * 0.46, height: w * 0.46 }} /> : null}
       {p.selected ? <Image source={glint ?? src} resizeMode="stretch" style={{ position: "absolute", left: 0, top: 0, width: w, height: h, tintColor: glint ? undefined : "#fff", opacity: 0.24 }} /> : null}
       {!p.selected && p.hint ? (
         WEB ? <Image source={glint ?? src} resizeMode="stretch" style={{ position: "absolute", left: 0, top: 0, width: w, height: h, opacity: 0.3 }} />

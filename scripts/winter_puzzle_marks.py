@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 """#76 winter puzzle overlays:
-- mark.webp: a sapphire disc with an icy snowflake, round so it never reads as a tile and pops on all 5 colours.
+- mark.webp: honey-crystal snowflake medallion built from the approved winter snowflake tile (balanced_cell_snowflake.webp)
+  with a crisp frosty rim and soft drop shadow so it matches the tiles' faceted style and pops on all 5 colours.
 - ice.webp: translucent pale blue hexagon with a frosty rim and glints (240x208, drawn at 4x)."""
 import math
 from PIL import Image, ImageDraw, ImageEnhance, ImageFilter
@@ -19,31 +20,26 @@ def snowflake(d, cx, cy, r, w, fill):
                 d.line((bx, by, bx + r * br * math.cos(b), by + r * br * math.sin(b)), fill=fill, width=w)
     d.ellipse((cx - w, cy - w, cx + w, cy + w), fill=fill)
 
-# the mark: a sapphire disc with an icy snowflake (drawn at 4x = 384 px, downscaled to 96 px)
-S = 384
+# the mark: honey-crystal snowflake hex medallion (built at 2x = 256px, downscaled to 128px for crisp edges)
+S = 256
+sf = Image.open("assets/art/tiles/balanced_cell_snowflake.webp").convert("RGBA")
+pad = int(S * 0.08)
+inner_w = S - 2 * pad
+inner_h = int(round(inner_w * sf.height / sf.width))
+mini = ImageEnhance.Brightness(ImageEnhance.Contrast(sf.resize((inner_w, inner_h), Image.LANCZOS)).enhance(1.08)).enhance(1.05)
 m = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+ox, oy = (S - inner_w) // 2, (S - inner_h) // 2
+alpha = mini.split()[3]
+# soft warm-dark drop shadow
 sh = Image.new("RGBA", (S, S), (0, 0, 0, 0))
-ImageDraw.Draw(sh).ellipse((22, 34, S - 22, S - 10), fill=(10, 20, 60, 170))
-m.alpha_composite(sh.filter(ImageFilter.GaussianBlur(10)))
-d = ImageDraw.Draw(m)
-d.ellipse((14, 10, S - 14, S - 18), fill=(232, 244, 255, 255))                       # icy silver rim
-d.ellipse((34, 30, S - 34, S - 38), fill=(16, 52, 150, 255))                         # deep sapphire
-body = Image.new("RGBA", (S, S), (0, 0, 0, 0)); db = ImageDraw.Draw(body)
-for k in range(10):                                                                 # soft glow towards the lit corner
-    t = k / 9
-    r = 150 * (1 - 0.8 * t)
-    c = (int(16 + 60 * t), int(52 + 95 * t), int(150 + 80 * t), 255)
-    db.ellipse((S / 2 - 22 - r, S / 2 - 32 - r, S / 2 - 22 + r, S / 2 - 32 + r), fill=c)
-mask = Image.new("L", (S, S), 0); ImageDraw.Draw(mask).ellipse((34, 30, S - 34, S - 38), fill=255)
-m.paste(body, (0, 0), Image.composite(body.split()[3], Image.new("L", (S, S), 0), mask))
-d = ImageDraw.Draw(m)
-for k in range(8):                                                                  # facet lines
-    a = math.pi / 4 * k + math.pi / 8
-    d.line((S / 2, S / 2 - 4, S / 2 + 150 * math.cos(a), S / 2 - 4 + 150 * math.sin(a)), fill=(120, 175, 255, 70), width=3)
-d.ellipse((34, 30, S - 34, S - 38), outline=(150, 200, 255, 255), width=6)
-d.arc((52, 46, S - 52, S - 56), 200, 290, fill=(255, 255, 255, 230), width=9)        # glint
-snowflake(d, S / 2, S / 2 - 4, S * 0.27, 18, (240, 249, 255, 255))
-m.resize((96, 96), Image.LANCZOS).save(OUT + "mark.webp", "WEBP", quality=94, method=6)
+sh.paste(Image.new("RGBA", (inner_w, inner_h), (26, 14, 6, 195)), (ox, oy + 7), alpha)
+m.alpha_composite(sh.filter(ImageFilter.GaussianBlur(8)))
+# crisp bright frosty-cream outer rim so the golden bevel pops even on yellow cells
+rim = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+rim.paste(Image.new("RGBA", (inner_w, inner_h), (255, 253, 248, 248)), (ox, oy), alpha.filter(ImageFilter.MaxFilter(9)))
+m.alpha_composite(rim)
+m.alpha_composite(mini, (ox, oy))
+m.resize((128, 128), Image.LANCZOS).save(OUT + "mark.webp", "WEBP", quality=94, method=6)
 
 # the ice: translucent pale blue hexagon with a frosty rim and two glints, 240 x 208 (drawn at 4x)
 W, H, K = 240, 208, 4

@@ -138,7 +138,7 @@ export const common = {
   "game.over": { en: "Round over", uk: "Раунд завершено", ru: "Раунд окончен" },
   "game.results": { en: "Round results", uk: "Підсумки раунду", ru: "Итоги раунда" },
   "game.points": { en: "POINTS", uk: "ОЧКИ", ru: "ОЧКИ" },
-  "game.needForStar": { en: "You need {n} points for a star — give it another go!", uk: "Для зірки потрібно {n} очок — спробуй ще раз!", ru: "Для звезды нужно {n} очков — попробуйте ещё раз!" },
+  "game.needForStar": { en: "You need {n} points for a star — give it another go!", uk: "Для зірки потрібно {n} очок — спробуй ще раз!", ru: "Для звезды нужно {n} очков — попробуй ещё раз!" },
   "game.combsLabel": { en: "Surprise combs: {list}", uk: "Соти-сюрпризи: {list}", ru: "Соты-сюрпризы: {list}" },
   "game.froze": { en: "A streak freeze saved your streak!", uk: "Заморозка врятувала серію!", ru: "Заморозка спасла серию!" },
   "game.streak": { en: { one: "Streak: {n} day", other: "Streak: {n} days" }, uk: { one: "Серія: {n} день", few: "Серія: {n} дні", many: "Серія: {n} днів" }, ru: { one: "Серия: {n} день", few: "Серия: {n} дня", many: "Серия: {n} дней" } },

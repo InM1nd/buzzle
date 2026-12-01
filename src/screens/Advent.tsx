@@ -283,18 +283,34 @@ function Scene({ w, h, r, run, closed, locked, reduced, onDone }: {
 
   const cw = closed ? 125 : Math.min(w * 0.68, 212), frameH = (cw * 390) / 460, chH = frameH, top = closed ? 16 : 8;
   const dw = cw * 0.84, dh = chH * 0.87, rw = cw * 0.72, rh = chH * 0.75;
-  // pivot cleanly around the brass hinge pin (13% from the door's left edge) using pure transform matrices (reliable on Android)
+  // pivot around the brass hinge pin (13% from the door's left edge); perspective first so the far edge shrinks
   const hingeShift = dw / 2 - dw * 0.13;
+  // #76: the door is a slab, not a card: darker copies behind its face slide out towards the hinge side as it turns
+  // (by the slab thickness × sin of the angle), so a solid wooden edge shows while it swings
+  const SLAB = 14, thick = dw * 0.11;
+  // edge shades from the face colour (front) to the dark back
+  const EDGE = Array.from({ length: SLAB }, (_, i) => {
+    const f = i / (SLAB - 1), c = (a: number, b: number) => Math.round(a + (b - a) * f).toString(16).padStart(2, "0");
+    return `#${c(0xe0, 0x6a)}${c(0xa1, 0x3c)}${c(0x3a, 0x10)}`;
+  });
   const door = (deg?: (t: number) => number, shade?: Animated.AnimatedInterpolation<number>) => {
     const box = { position: "absolute" as const, left: (cw - dw) / 2, top: (chH - dh) / 2, width: dw, height: dh };
-    const rot = deg ? [{ translateX: -hingeShift }, { perspective: 720 }, { rotateY: track(k, deg, "deg") }, { translateX: hingeShift }] : [];
-    return (
+    const rot = deg ? [{ perspective: 560 }, { translateX: -hingeShift }, { rotateY: track(k, deg, "deg") }, { translateX: hingeShift }] : [];
+    const layer = (i: number) => (
+      <Animated.View key={i} style={[box, { transform: [{ translateX: track(k, (t) => (thick * (SLAB - i)) / SLAB * Math.sin((-deg!(t) * Math.PI) / 180)) }] }]}>
+        <Animated.View style={{ width: dw, height: dh, transform: rot }}>
+          <Image source={ADV.hatch} resizeMode="stretch" style={{ width: dw, height: dh, tintColor: EDGE[SLAB - 1 - i] }} />
+        </Animated.View>
+      </Animated.View>
+    );
+    return (<>
+      {deg ? Array.from({ length: SLAB }, (_, i) => layer(i)) : null}
       <Animated.View style={[box, { transform: rot }]}>
         <Image source={ADV.hatch} style={{ width: dw, height: dh }} resizeMode="stretch" />
         {shade ? <Animated.Image source={ADV.hatch} resizeMode="stretch" style={{ position: "absolute", left: 0, top: 0, width: dw, height: dh, tintColor: "#2A120A", opacity: shade }} /> : null}
         {locked ? <Lock z={21} /> : null}
       </Animated.View>
-    );
+    </>);
   };
   const chamber = (extra?: React.ReactNode, deg?: (t: number) => number, frame?: object, shade?: Animated.AnimatedInterpolation<number>) => (
     <Animated.View pointerEvents="none" style={[{ position: "absolute", top, left: (w - cw) / 2, width: cw, height: chH }, frame]}>
@@ -320,10 +336,10 @@ function Scene({ w, h, r, run, closed, locked, reduced, onDone }: {
   const yFrom = stageTop + baseTopInStage + baseH * 0.22;
   const rays = Math.min(w * 1.05, 330), glow = Math.min(w * 0.92, 290);
 
-  // 1) Door: brief suspense peek (0–260ms), then smooth wide swing (260–820ms) stopping at -82° (never mirror-flips)
+  // 1) Door: brief suspense peek (0–260ms), then smooth wide swing (260–820ms) stopping at -74°, so the face and the edge still show (never mirror-flips)
   const doorDeg = (t: number) => (t < 260
     ? -14 * Math.sin(Math.PI * prog(t, 0, 260)) - 4 * prog(t, 0, 260) ** 2
-    : -4 - 78 * eOut(prog(t, 260, 820)));
+    : -4 - 70 * eOut(prog(t, 260, 820)));
   // doorway softly recedes once the gift has emerged so the reveal stage stays clean
   const recede = (t: number) => eInOut(prog(t, 760, 1180));
   // 2) Gift emerges only after the door is open (660–1120ms), landing smoothly on center stage

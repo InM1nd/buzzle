@@ -23,6 +23,7 @@ import { useTinted } from "../ui/tint";
 
 const SQ3 = Math.sqrt(3);
 const PATH_COLORS = ["#E39A00", "#E04585", "#7A4FD6", "#1F7FE0", "#25A35C"];
+const MAX_HINTS = 3;
 
 interface Props {
   mode: RoundMode;
@@ -133,7 +134,7 @@ const CellView = React.memo(function CellView(props: {
       {p.cell.kind === "bomb" ? <Image source={ART.bomb} resizeMode="stretch" style={{ position: "absolute", left: 0, top: 0, width: w, height: h }} /> : null}
       {p.cell.ghost ? <Ghost w={w} h={h} /> : null}
       {p.cell.ice ? <Image source={ART.ice} resizeMode="stretch" style={{ position: "absolute", left: 0, top: 0, width: w, height: h }} /> : null}
-      {p.cell.mark ? <Image source={ART.mark} style={{ position: "absolute", right: w * 0.02, top: -h * 0.04, width: w * 0.42, height: w * 0.42 }} /> : null}
+      {p.cell.mark ? <Image source={ART.mark} resizeMode="contain" style={{ position: "absolute", right: w * 0.07, top: h * 0.02, width: w * 0.42, height: w * 0.42 }} /> : null}
       {p.selected ? <Image source={glint ?? src} resizeMode="stretch" style={{ position: "absolute", left: 0, top: 0, width: w, height: h, tintColor: glint ? undefined : "#fff", opacity: 0.24 }} /> : null}
       {!p.selected && p.hint ? (
         WEB ? <Image source={glint ?? src} resizeMode="stretch" style={{ position: "absolute", left: 0, top: 0, width: w, height: h, opacity: 0.3 }} />
@@ -481,7 +482,7 @@ export default function GameScreen(props: Props) {
   // board wrap adds 6px padding + 3px border on each side; keep 12px air to the screen edge
   const avail = Math.max(1, Math.min(containerW - 42, 560));
   const sByW = avail / (1.5 * COLS + 0.5);
-  const availH = height - insets.top - insets.bottom - 220; // #76: the top panel holds the round stats too
+  const availH = height - insets.top - insets.bottom - 292; // top panel + gap + full-width bottom hint button
   const sByH = availH / (SQ3 * (ROWS + 0.5));
   const s = Math.max(20, Math.min(sByW, sByH));
   // spare vertical room (tall phones) → stretch the lattice a little so the tiles are not squat
@@ -509,6 +510,8 @@ export default function GameScreen(props: Props) {
   const [hint, setHint] = useState<Pos[]>([]);
   const [hintRun, setHintRun] = useState(0);
   const [hintBanner, setHintBanner] = useState(0);
+  const [hintsLeft, setHintsLeft] = useState(MAX_HINTS);
+  const [hintedThisMove, setHintedThisMove] = useState(false);
   const hintTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [pulse, setPulse] = useState(0);
   const [quitAsk, setQuitAsk] = useState(false);
@@ -597,16 +600,12 @@ export default function GameScreen(props: Props) {
     </View>
   ), [slots, tile.w, tile.h, slotArt]);
 
-  // ----- hint after idle -----
+  // clear active hint whenever the board changes (after a move or shuffle)
   useEffect(() => {
     setHint([]);
-    if (finished || path.length) return;
-    const t = setTimeout(() => {
-      const best = findBestPath(boardRef.current, 6, 3000);
-      if (best.length >= 3) setHint(best.slice(0, Math.min(best.length, 5)));
-    }, 6500);
-    return () => clearTimeout(t);
-  }, [board, finished, path.length]);
+    setHintBanner(0);
+    setHintedThisMove(false);
+  }, [board]);
 
   const addText = useCallback((x: number, y: number, text: string, color: string, big?: boolean) => {
     const id = fxId.current++;
@@ -768,10 +767,14 @@ export default function GameScreen(props: Props) {
   const isDaily = props.mode !== "free";
   const STARS = props.mode === "weekend" ? WEEKEND_STARS : DAILY_STARS;
   const showHint = () => {
-    if (busy.current || finished || pathRef.current.length) { hError(); return; }
+    if (busy.current || finished || pathRef.current.length || (!hintedThisMove && hintsLeft <= 0)) { hError(); return; }
     const best = findBestPath(boardRef.current, 8, 5000);
     if (best.length >= 3) {
       const shown = best.slice(0, Math.min(best.length, 6));
+      if (!hintedThisMove) {
+        setHintsLeft((n) => Math.max(0, n - 1));
+        setHintedThisMove(true);
+      }
       hLight();
       setHint(shown);
       setHintRun((r) => r + 1);
@@ -793,20 +796,22 @@ export default function GameScreen(props: Props) {
 
   return (
     <View onLayout={(e) => setContainerW(e.nativeEvent.layout.width)} style={[styles.root, { paddingTop: insets.top + 6, paddingBottom: insets.bottom + 8 }]}>
-      {/* top bar: one panel with exit, score, moves and the progress bar (reads the same on every backdrop) */}
+      {/* top bar: moves on the left, score in the middle, exit on the right (matches Cocoa Sort) */}
       <View style={[styles.hud, { width: size.width + 12 }]}>
         <View style={styles.top}>
-          <Press onPress={() => (finished ? props.onExit() : setQuitAsk(true))} style={styles.iconBtn} accessibilityRole="button" accessibilityLabel={t("game.exit")}>
-            <Image source={ART.close} style={{ width: 16, height: 16, tintColor: C.brown }} />
-          </Press>
-          <View style={{ flex: 1, alignItems: "center" }}>
-            <Txt v="tiny" color={C.dim}>{props.title.toUpperCase()}</Txt>
-            <CountUp value={score} duration={450} style={[F.black, { fontSize: 30, lineHeight: 34, color: C.text }]} />
-          </View>
           <Animated.View style={[styles.moves, movesLeft <= 5 && { backgroundColor: C.red }, { transform: [{ scale: movesPulse }] }]} accessibilityLabel={t("game.movesLeft", { n: movesLeft })}>
             <Text style={[F.black, { fontSize: 22, lineHeight: 25, color: isNight() && movesLeft > 5 ? "#4A2C12" : "#fff" }]}>{Math.max(0, movesLeft)}</Text>
             <Text style={[F.xbold, { fontSize: 9, lineHeight: 11, color: isNight() && movesLeft > 5 ? "#4A2C12" : "#fff", opacity: 0.9 }]}>{t("game.movesCaps")}</Text>
           </Animated.View>
+          <View style={{ flex: 1, alignItems: "center" }}>
+            <Txt v="tiny" color={C.dim}>{props.title.toUpperCase()}</Txt>
+            <CountUp value={score} duration={450} style={[F.black, { fontSize: 30, lineHeight: 34, color: C.text }]} />
+          </View>
+          <View style={styles.topSide}>
+            <Press onPress={() => (finished ? props.onExit() : setQuitAsk(true))} style={styles.iconBtn} accessibilityRole="button" accessibilityLabel={t("game.exit")}>
+              <Image source={ART.close} style={{ width: 16, height: 16, tintColor: C.brown }} />
+            </Press>
+          </View>
         </View>
         {/* score bar */}
         <View style={{ marginTop: 8 }} onLayout={(e) => setBarW(e.nativeEvent.layout.width)}>
@@ -819,7 +824,7 @@ export default function GameScreen(props: Props) {
             <View style={{ position: "absolute", right: 6, top: -2 }}><Txt v="tiny" color={C.honeyDark}>{t("game.best", { n: fmt(props.best) })}</Txt></View>
           ) : null}
         </View>
-        {/* #76: the round stats, the event counter, the colour of the day and the hint, all in the top panel */}
+        {/* #76: the round stats, the event counter and the colour of the day in the top panel */}
         <View style={styles.stats}>
           <Stat small={narrow} label={t("game.statCombo")} icon={ART.flame} dim={!combo} value={`×${1 + 0.25 * combo}`} a11y={`${t("game.statCombo")}: ×${1 + 0.25 * combo}`} />
           <Stat small={narrow} label={t("game.statBest")} value={bestChain ? `${bestChain}` : "–"} a11y={`${t("game.statBest")}: ${bestChain}`} />
@@ -831,12 +836,8 @@ export default function GameScreen(props: Props) {
             <Stat icon={ART.cells[props.dayColor.color]} dim={!props.dayColor.active} value={props.dayColor.active ? "×1.5" : ""}
               a11y={props.dayColor.active ? `${t("pz.dayColor")}: ${colorName(props.dayColor.color)} ×1.5` : `${t("pz.dayColor")}: ${t("game.dayColorOff")}`} />
           ) : null}
-          <Press onPress={showHint} style={styles.hintWrap} accessibilityRole="button" accessibilityLabel={`${t("game.hintBtn")}: ${t("game.hintBtnSub")}`}>
-            <View style={styles.hintBtn}><Text style={{ fontSize: 17, lineHeight: 20 }}>💡</Text></View>
-            <Txt v="tiny" color={C.honeyDark} numberOfLines={1} style={{ fontSize: narrow ? 7.5 : 8.5, lineHeight: 10, marginTop: 2 }}>{t("game.hintBtn").toUpperCase()}</Txt>
-          </Press>
         </View>
-        {/* the chain being drawn floats over the gap under the panel, so it takes no room from the board */}
+        {/* the chain being drawn floats in the breathing space between the panel and the board */}
         <View pointerEvents="none" style={styles.chainFloat}><ChainChip store={pathStore} given={snap} bombAt={props.rules.bombAt} hintBanner={hintBanner} /></View>
       </View>
 
@@ -880,8 +881,22 @@ export default function GameScreen(props: Props) {
           ))}
         </View>
       </Animated.View>
-      {props.mode === "free" && (props.shuffles ?? 0) > 0 && !finished ? (
-        <GameButton small title={t("game.shuffleN", { n: props.shuffles ?? 0 })} icon={ART.boostShuffle} color="white" onPress={shuffle} style={{ marginTop: 8, alignSelf: "center" }} label={t("game.shuffleLabel", { n: props.shuffles ?? 0 })} />
+      {/* bottom full-width actions: limited Hint button (and Shuffle in free play when in stock) */}
+      {!finished ? (
+        <View style={[styles.actions, { width: size.width + 12 }]}>
+          <GameButton
+            small
+            title={t("game.hintN", { n: hintsLeft })}
+            color="honey"
+            disabled={hintsLeft <= 0 && !hintedThisMove}
+            onPress={showHint}
+            style={{ flex: 1 }}
+            label={`${t("game.hintBtn")}: ${t("game.hintBtnSub")} (${hintsLeft})`}
+          />
+          {props.mode === "free" && (props.shuffles ?? 0) > 0 ? (
+            <GameButton small title={t("game.shuffleN", { n: props.shuffles ?? 0 })} icon={ART.boostShuffle} color="white" onPress={shuffle} style={{ flex: 1 }} label={t("game.shuffleLabel", { n: props.shuffles ?? 0 })} />
+          ) : null}
+        </View>
       ) : null}
       {/* leftover screen space under the board: how to play, when there is room for it */}
       <View style={{ flex: 1, alignSelf: "stretch", alignItems: "center", justifyContent: "center" }} onLayout={(e) => setDockH(e.nativeEvent.layout.height)}>
@@ -991,16 +1006,16 @@ const WEB_LAYER = WEB ? ({ willChange: "transform" } as ViewStyle) : null;
 const WEB_NO_GESTURES = WEB ? ({ touchAction: "none" } as unknown as ViewStyle) : null;
 const styles = themed(() => StyleSheet.create({
   root: { flex: 1, alignItems: "center" }, // background: App (C.bg, or the event backdrop)
-  hud: { zIndex: 2, backgroundColor: K.bg("rgba(255,250,238,0.95)"), borderRadius: 24, padding: 8, paddingBottom: 10, borderWidth: 2, borderColor: K.bd("rgba(255,255,255,0.9)"), ...shadow },
+  hud: { zIndex: 2, marginBottom: 14, backgroundColor: K.bg("rgba(255,250,238,0.95)"), borderRadius: 24, padding: 8, paddingBottom: 10, borderWidth: 2, borderColor: K.bd("rgba(255,255,255,0.9)"), ...shadow },
   top: { flexDirection: "row", alignItems: "center", gap: 10 },
+  topSide: { width: 56, alignItems: "flex-end", justifyContent: "center" },
   iconBtn: { width: 42, height: 42, borderRadius: 21, backgroundColor: K.bg("#FFF0D2"), alignItems: "center", justifyContent: "center" },
   moves: { width: 56, height: 48, borderRadius: 16, backgroundColor: C.honeyDeep, alignItems: "center", justifyContent: "center" },
   stats: { flexDirection: "row", alignItems: "center", gap: 4, marginTop: 10, paddingTop: 8, borderTopWidth: 1.5, borderTopColor: C.line },
   stat: { flex: 1, minWidth: 0, alignItems: "center" },
-  hintWrap: { alignItems: "center", justifyContent: "center", minWidth: 44 },
-  hintBtn: { width: 34, height: 34, borderRadius: 17, backgroundColor: "#FFC94A", borderBottomWidth: 3, borderColor: "#E09A12", alignItems: "center", justifyContent: "center" },
+  actions: { flexDirection: "row", gap: 10, marginTop: 12 },
   howTo: { marginHorizontal: 24, paddingHorizontal: 14, paddingVertical: 6, borderRadius: 14 },
-  chainFloat: { position: "absolute", left: 0, right: 0, bottom: -16, alignItems: "center" },
+  chainFloat: { position: "absolute", left: 0, right: 0, bottom: -20, alignItems: "center" },
   chip: { flexDirection: "row", alignItems: "center", gap: 4, backgroundColor: K.bg("#FFF"), borderRadius: 14, paddingHorizontal: 10, height: 28, ...shadow, ...(isNight() ? { borderWidth: 1.5, borderColor: C.cardEdge } : null) },
   boardWrap: { backgroundColor: C.board, borderRadius: 26, padding: 6, borderWidth: 3, borderColor: C.boardEdge },
   floatText: { textShadowColor: "#fff", textShadowRadius: 6, textShadowOffset: { width: 0, height: 0 } },

@@ -430,19 +430,21 @@ export default function CocoaSortScreen({ level, onWin, onExit, flakes }: { leve
       <Image source={BG} style={[StyleSheet.absoluteFill, { width: "100%", height: "100%" }]} resizeMode="cover" />
       <Image source={WALL} resizeMode="stretch" style={[StyleSheet.absoluteFill, { width: "100%", height: "100%" }]} />
       <View style={{ flex: 1, paddingTop: insets.top + 8, paddingBottom: insets.bottom + 6, paddingHorizontal: 12 }}>
-        {/* top bar: the same panel as the puzzle (GameScreen): exit · title and level · moves; stars and what keeps them */}
+        {/* top bar: moves on the left, title & level in the middle, exit on the right (matches GameScreen) */}
         <View style={ui.hud}>
           <View style={ui.top}>
-            <Press onPress={leave} style={ui.iconBtn} accessibilityRole="button" accessibilityLabel={t("game.exit")}>
-              <Image source={ART.close} style={{ width: 16, height: 16, tintColor: C.brown }} />
-            </Press>
+            <View style={ui.moves} accessibilityLabel={t("cs.moves", { n: play.moves })}>
+              <Text style={[F.black, { fontSize: 22, lineHeight: 25, color: isNight() ? "#4A2C12" : "#fff" }]}>{play.moves}</Text>
+              <Text style={[F.xbold, { fontSize: 9, lineHeight: 11, color: isNight() ? "#4A2C12" : "#fff", opacity: 0.9 }]}>{t("game.movesCaps")}</Text>
+            </View>
             <View style={{ flex: 1, alignItems: "center" }}>
               <Txt v="tiny" color={C.dim}>{t("cs.title").toUpperCase()}</Txt>
               <Text style={[F.black, { fontSize: 26, lineHeight: 30, color: C.text }]} numberOfLines={1}>{t("cs.level", { n: n + 1 })}</Text>
             </View>
-            <View style={ui.moves} accessibilityLabel={t("cs.moves", { n: play.moves })}>
-              <Text style={[F.black, { fontSize: 22, lineHeight: 25, color: isNight() ? "#4A2C12" : "#fff" }]}>{play.moves}</Text>
-              <Text style={[F.xbold, { fontSize: 9, lineHeight: 11, color: isNight() ? "#4A2C12" : "#fff", opacity: 0.9 }]}>{t("game.movesCaps")}</Text>
+            <View style={ui.topSide}>
+              <Press onPress={leave} style={ui.iconBtn} accessibilityRole="button" accessibilityLabel={t("game.exit")}>
+                <Image source={ART.close} style={{ width: 16, height: 16, tintColor: C.brown }} />
+              </Press>
             </View>
           </View>
           <View style={ui.starRow}>
@@ -829,6 +831,7 @@ function CafeTool({ tone, icon, glyph, badge, caption, label, off, onPress }: {
 const ui = themed(() => StyleSheet.create({
   hud: { backgroundColor: K.bg("rgba(255,250,238,0.95)"), borderRadius: 24, padding: 8, paddingBottom: 8, borderWidth: 2, borderColor: K.bd("rgba(255,255,255,0.9)"), ...shadow },
   top: { flexDirection: "row", alignItems: "center", gap: 10 },
+  topSide: { width: 56, alignItems: "flex-end", justifyContent: "center" },
   iconBtn: { width: 42, height: 42, borderRadius: 21, backgroundColor: K.bg("#FFF0D2"), alignItems: "center", justifyContent: "center" },
   moves: { width: 56, height: 48, borderRadius: 16, backgroundColor: C.honeyDeep, alignItems: "center", justifyContent: "center" },
   starRow: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, marginTop: 6 },

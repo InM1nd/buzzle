@@ -255,7 +255,7 @@ function Rule({ img, overlay, corner, title, text }: { img: number; overlay?: nu
       <View style={{ width: 44, height: 38 }}>
         <Image source={img} style={{ width: 44, height: 38 }} resizeMode="contain" />
         {overlay ? <Image source={overlay} style={{ position: "absolute", width: 44, height: 38 }} /> : null}
-        {corner ? <Image source={corner} style={{ position: "absolute", right: 0, top: -2, width: 19, height: 19 }} resizeMode="contain" /> : null}
+        {corner ? <Image source={corner} style={{ position: "absolute", right: -1, top: -3, width: 22, height: 22 }} resizeMode="contain" /> : null}
       </View>
       <View style={{ flex: 1 }}>
         <Txt v="h3" style={{ fontSize: 15 }}>{title}</Txt>

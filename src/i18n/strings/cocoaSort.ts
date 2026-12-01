@@ -2,6 +2,8 @@
 import type { Entry } from "../core";
 export const cocoaSort = {
   "cs.title": { en: "Cocoa Sort", uk: "Какао-сорт", ru: "Какао-сорт" },
+  "cs.from": { en: "From {n} Dec", uk: "З {n} грудня", ru: "С {n} декабря" },
+  "cs.soon": { en: "Coming soon", uk: "Скоро", ru: "Скоро" },
   "cs.sub": { en: "Pour the drinks so each mug holds just one", uk: "Переливай напої, щоб у кожному кухлі був один", ru: "Переливай напитки, чтобы в каждой кружке был один" },
   "cs.level": { en: "Level {n}", uk: "Рівень {n}", ru: "Уровень {n}" },
   "cs.moves": { en: "Moves: {n}", uk: "Ходи: {n}", ru: "Ходы: {n}" },

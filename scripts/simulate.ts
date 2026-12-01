@@ -99,7 +99,7 @@ function garden(s: GameState, now: number, nextGapH: number): GameState {
 
 function spendJellyNectar(s: GameState, now: number): GameState {
   for (let guard = 0; guard < 100; guard++) {
-    const locked = BEES.filter((b) => !s.bees.includes(b.id) && !b.fragments).sort((a, b) => a.cost - b.cost);
+    const locked = BEES.filter((b) => !s.bees.includes(b.id) && !b.fragments && !b.track).sort((a, b) => a.cost - b.cost);
     if (locked.length && s.jelly >= locked[0].cost) { s = unlockBee(s, locked[0].id, now) ?? s; continue; }
     // level the bee with the cheapest next level; while bees are still locked, keep jelly for them
     const opts = s.bees.map((id) => ({ id, c: beeLevelCost(s, id) })).filter((o) => o.c && s.nectar >= o.c.nectar && s.jelly >= o.c.jelly && !(o.c.jelly && locked.length))

@@ -649,8 +649,8 @@ function Main() {
           shuffles={game.mode === "free" ? s.loot.boosters.shuffle : 0}
           onShuffle={act.shuffle}
           rules={halloween ? { ...rules, pumpkinChance: PUMPKIN_CHANCE, ghost: true }
-            // #76 winter: snowflake tiles in free play, snowflake marks in the daily / weekend, frozen cells everywhere
-            : winterOn ? { ...rules, iceChance: ICE_CHANCE, ...(game.mode === "free" ? { pumpkinChance: PUMPKIN_CHANCE } : { markChance: MARK_CHANCE }) } : rules}
+            // #76 winter: snowflake tiles in free play, snowflake marks in the daily / weekend, frozen cells in free play and weekend (not daily)
+            : winterOn ? { ...rules, ...(game.mode !== "daily" ? { iceChance: ICE_CHANCE } : null), ...(game.mode === "free" ? { pumpkinChance: PUMPKIN_CHANCE } : { markChance: MARK_CHANCE }) } : rules}
           dayColor={game.mode === "free" ? dayColorInfo(s, now) : undefined}
           best={game.mode === "daily" ? s.daily.results[todayOf(s, now)]?.score ?? 0 : game.mode === "weekend" ? s.week.weekendBest : s.stats.bestScore}
           title={t(game.mode === "daily" ? "mode.daily" : game.mode === "weekend" ? "mode.weekend" : "mode.free")}

@@ -12,7 +12,7 @@ export const WINTER_FRAGMENTS = 10;
 /** snowflakes per source: a new daily / weekend star, a snowflake tile in free play, a snowflake mark in the daily / weekend
  *  (#76, only above the best round of the day / week), a wax / gold / royal comb opened in winter */
 export const FLAKES = { star: 2, tile: 1, mark: 1, comb: 3 };
-/** #76: winter boards — snowflake marks on daily / weekend cells (not jokers: the star targets stay fair) and frozen cells everywhere */
+/** #76: winter boards — snowflake marks on daily / weekend cells (not jokers: the star targets stay fair) and frozen cells in free play / weekend */
 export const MARK_CHANCE = 0.05;
 export const ICE_CHANCE = 0.03;
 /** the snow bee: assembled from 10 winter fragments (art: scripts/import_winter_bees.py) */

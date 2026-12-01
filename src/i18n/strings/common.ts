@@ -120,6 +120,7 @@ export const common = {
   "game.hintFree": { en: "A chain of {n}+ cells leaves a bomb", uk: "Ланцюжок з {n}+ сот залишає бомбу", ru: "Цепочка из {n}+ сот оставляет бомбу" },
   "game.hintBtn": { en: "Hint", uk: "Підказка", ru: "Подсказка" },
   "game.hintBtnSub": { en: "shows a chain", uk: "покаже ланцюжок", ru: "покажет цепочку" },
+  "game.hintShown": { en: "Hint: chain of {n}", uk: "Підказка: ланцюжок із {n}", ru: "Подсказка: цепочка из {n}" },
   "game.dayColorOff": { en: "plant a flower", uk: "посади квітку", ru: "посади цветок" },
   "game.statCombo": { en: "COMBO", uk: "КОМБО", ru: "КОМБО" },
   "game.statBest": { en: "BEST CHAIN", uk: "НАЙКР.", ru: "ЛУЧШАЯ" },

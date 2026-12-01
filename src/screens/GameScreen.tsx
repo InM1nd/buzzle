@@ -50,8 +50,8 @@ interface Props {
 // ---------- drag path store ----------
 // web: the chain being drawn lives in a tiny store instead of screen state, so a step of the finger
 // re-renders only the cells whose look changes, the line and the chip, not the whole screen.
-interface PathSnap { path: Pos[]; sel: Set<number>; pc: number | null }
-const EMPTY_SNAP: PathSnap = { path: [], sel: new Set(), pc: null };
+interface PathSnap { path: Pos[]; sel: Set<number>; pc: number | null; flakes: number }
+const EMPTY_SNAP: PathSnap = { path: [], sel: new Set(), pc: null, flakes: 0 };
 function makePathStore() {
   let snap = EMPTY_SNAP;
   const ls = new Set<() => void>();
@@ -62,8 +62,15 @@ function makePathStore() {
   };
 }
 type PathStore = ReturnType<typeof makePathStore>;
-const snapOf = (b: Board, path: Pos[]): PathSnap =>
-  path.length ? { path, sel: new Set(path.map((p) => p.c * 100 + p.r)), pc: pathColor(b, path) } : EMPTY_SNAP;
+const snapOf = (b: Board, path: Pos[], winterFlakeTile: boolean): PathSnap => {
+  if (!path.length) return EMPTY_SNAP;
+  let flakes = 0;
+  for (const p of path) {
+    const cell = b.cells[p.c][p.r];
+    if (cell.mark || (winterFlakeTile && cell.kind === "pumpkin")) flakes++;
+  }
+  return { path, sel: new Set(path.map((p) => p.c * 100 + p.r)), pc: pathColor(b, path), flakes };
+};
 const noSub = () => () => {};
 /** web: the snapshot from the store; native: the one the screen passed down (unchanged behaviour) */
 function useSnap(store: PathStore, given: PathSnap): PathSnap {
@@ -111,13 +118,13 @@ const CellView = React.memo(function CellView(props: {
   }, [p.hint, hint]);
   const { w, h } = tileSize(p.s, p.k);
   const src = cellArt(p.cell.kind, p.cell.color);
-  // web: the white "selected" glint as a pre-tinted bitmap instead of an SVG tint filter
-  const glint = useTinted(src, "#fff", p.selected);
+  // web: the white "selected" / "hint" glint as a pre-tinted bitmap instead of an SVG tint filter
+  const glint = useTinted(src, "#fff", p.selected || p.hint);
   // web: the fall / select / hint motion is written straight to the element (no React render per frame)
   const box = useRef<View>(null);
   useDomAnim([ty, sc, hint], [p.startY, 1, 0], ([y, k, hv]) => {
     const el = domOf(box.current);
-    if (el) el.style.transform = `translateY(${y}px) scale(${k + hv * 0.1})`;
+    if (el) el.style.transform = `translateY(${y}px) scale(${k + hv * 0.13})`;
   });
   const frame = { position: "absolute" as const, left: p.x - w / 2, top: -h / 2, width: w, height: h, opacity: p.dim ? 0.5 : 1 };
   const art = (
@@ -127,7 +134,11 @@ const CellView = React.memo(function CellView(props: {
       {p.cell.ghost ? <Ghost w={w} h={h} /> : null}
       {p.cell.ice ? <Image source={ART.ice} resizeMode="stretch" style={{ position: "absolute", left: 0, top: 0, width: w, height: h }} /> : null}
       {p.cell.mark ? <Image source={ART.mark} style={{ position: "absolute", right: w * 0.02, top: -h * 0.04, width: w * 0.42, height: w * 0.42 }} /> : null}
-      {p.selected ? <Image source={glint ?? src} resizeMode="stretch" style={{ position: "absolute", left: 0, top: 0, width: w, height: h, tintColor: glint ? undefined : "#fff", opacity: 0.22 }} /> : null}
+      {p.selected ? <Image source={glint ?? src} resizeMode="stretch" style={{ position: "absolute", left: 0, top: 0, width: w, height: h, tintColor: glint ? undefined : "#fff", opacity: 0.24 }} /> : null}
+      {!p.selected && p.hint ? (
+        WEB ? <Image source={glint ?? src} resizeMode="stretch" style={{ position: "absolute", left: 0, top: 0, width: w, height: h, opacity: 0.3 }} />
+          : <Animated.Image source={src} resizeMode="stretch" style={{ position: "absolute", left: 0, top: 0, width: w, height: h, tintColor: "#FFF7CC", opacity: hint.interpolate({ inputRange: [0, 1], outputRange: [0.12, 0.44] }) }} />
+      ) : null}
     </>
   );
   if (WEB) return <View ref={box} pointerEvents="none" style={frame}>{art}</View>;
@@ -136,7 +147,7 @@ const CellView = React.memo(function CellView(props: {
       pointerEvents="none"
       style={{
         ...frame,
-        transform: [{ translateY: ty }, { scale: Animated.add(sc, hint.interpolate({ inputRange: [0, 1], outputRange: [0, 0.1] })) }],
+        transform: [{ translateY: ty }, { scale: Animated.add(sc, hint.interpolate({ inputRange: [0, 1], outputRange: [0, 0.13] })) }],
       }}
     >
       {art}
@@ -197,15 +208,73 @@ function PathLine({ store, given, s, k }: { store: PathStore; given: PathSnap; s
   );
 }
 
-function ChainChip({ store, given, bombAt }: { store: PathStore; given: PathSnap; bombAt: number }) {
-  const { path, pc } = useSnap(store, given);
+/** glowing pulsing guide line over the suggested chain so the Hint button's effect is unmistakable */
+function HintLine({ path, run, s, k }: { path: Pos[]; run: number; s: number; k: number }) {
+  const pulse = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    if (path.length < 3) return;
+    pulse.setValue(0);
+    const l = Animated.loop(Animated.sequence([
+      Animated.timing(pulse, { toValue: 1, duration: 480, easing: Easing.inOut(Easing.sin), useNativeDriver: true }),
+      Animated.timing(pulse, { toValue: 0, duration: 480, easing: Easing.inOut(Easing.sin), useNativeDriver: true }),
+    ]));
+    l.start();
+    return () => l.stop();
+  }, [path, run, pulse]);
+  if (path.length < 3) return null;
+  const pts = path.map((p) => cellCenter(p.c, p.r, s, k));
+  const op = pulse.interpolate({ inputRange: [0, 1], outputRange: [0.55, 1] });
+  const ringScale = pulse.interpolate({ inputRange: [0, 1], outputRange: [0.92, 1.24] });
+  return (
+    <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { opacity: op }]}>
+      {pts.slice(1).map((b, i) => {
+        const a = pts[i];
+        const len = Math.hypot(b.x - a.x, b.y - a.y);
+        const ang = Math.atan2(b.y - a.y, b.x - a.x);
+        return (
+          <View key={`hs${i}`} style={{
+            position: "absolute", left: (a.x + b.x) / 2 - len / 2, top: (a.y + b.y) / 2 - 5, width: len, height: 10, borderRadius: 5,
+            backgroundColor: "#FFF5C0", borderWidth: 2, borderColor: "#E69500", transform: [{ rotate: `${ang}rad` }],
+          }} />
+        );
+      })}
+      {pts.map((p, i) => (
+        <View key={`hd${i}`} style={{
+          position: "absolute", left: p.x - (i === 0 ? 11 : 7), top: p.y - (i === 0 ? 11 : 7),
+          width: i === 0 ? 22 : 14, height: i === 0 ? 22 : 14, borderRadius: 11,
+          backgroundColor: i === 0 ? "#FFC94A" : "#FFFDF0", borderWidth: 3, borderColor: "#E69500",
+        }} />
+      ))}
+      <Animated.View style={{
+        position: "absolute", left: pts[0].x - 18, top: pts[0].y - 18, width: 36, height: 36, borderRadius: 18,
+        borderWidth: 3, borderColor: "#FFF8D6", transform: [{ scale: ringScale }],
+      }} />
+    </Animated.View>
+  );
+}
+
+function ChainChip({ store, given, bombAt, hintBanner }: { store: PathStore; given: PathSnap; bombAt: number; hintBanner: number }) {
+  const { path, pc, flakes } = useSnap(store, given);
   const lineColor = PATH_COLORS[pc ?? 0];
   const chainLen = path.length;
   const preview = chainLen >= 3 ? `${chainLen}${chainLen >= bombAt ? t("game.bombTag") : ""}` : chainLen ? `${chainLen}` : "";
   const tooFew = chainLen > 0 && chainLen < 3;
+  if (!preview && hintBanner >= 3) {
+    return (
+      <View style={[styles.chip, { backgroundColor: "#FFC94A", borderWidth: 1.5, borderColor: "#E09A12" }]}>
+        <Txt v="small" color="#4A2C12">💡 {t("game.hintShown", { n: hintBanner })}</Txt>
+      </View>
+    );
+  }
   return (
     <View style={[styles.chip, { opacity: preview ? 1 : 0, backgroundColor: tooFew ? "#FFF" : lineColor }]}>
       <Txt v="small" color={tooFew ? C.dim : "#fff"}>{tooFew ? t("game.more", { n: 3 - chainLen }) : t("game.chain", { p: preview })}</Txt>
+      {chainLen >= 3 && flakes > 0 ? (
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 2, marginLeft: 4, paddingHorizontal: 5, paddingVertical: 1, borderRadius: 8, backgroundColor: "rgba(255,255,255,0.24)" }}>
+          <Image source={ART.flake} style={{ width: 14, height: 12 }} resizeMode="contain" />
+          <Txt v="tiny" color="#fff" style={F.black}>+{flakes}</Txt>
+        </View>
+      ) : null}
     </View>
   );
 }
@@ -438,6 +507,9 @@ export default function GameScreen(props: Props) {
   const [pops, setPops] = useState<PopFx[]>([]);
   const [texts, setTexts] = useState<{ id: number; x: number; y: number; text: string; color: string; big?: boolean }[]>([]);
   const [hint, setHint] = useState<Pos[]>([]);
+  const [hintRun, setHintRun] = useState(0);
+  const [hintBanner, setHintBanner] = useState(0);
+  const hintTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [pulse, setPulse] = useState(0);
   const [quitAsk, setQuitAsk] = useState(false);
   const [result, setResult] = useState<{ reward: RoundReward; score: number } | null>(null);
@@ -462,10 +534,11 @@ export default function GameScreen(props: Props) {
   const pathRef = useRef<Pos[]>([]);
   // web: the screen only re-renders when a drag starts or ends; every step goes to the store
   const setPath = useCallback((next: Pos[]) => {
-    pathStore.set(snapOf(boardRef.current, next));
+    pathStore.set(snapOf(boardRef.current, next, flakesOn));
+    if (next.length) setHintBanner(0);
     if (WEB) setPathState((prev) => (prev.length > 0 === next.length > 0 ? prev : next));
     else setPathState(next);
-  }, [pathStore]);
+  }, [pathStore, flakesOn]);
   const boardRef = useRef(board);
   boardRef.current = board;
   const finished = movesLeft <= 0 || !!result;
@@ -602,6 +675,9 @@ export default function GameScreen(props: Props) {
     else if (flakesOn) setEvPoints(sm.pumpkins!);
     sm.marks = (sm.marks ?? 0) + res.marks;
     if (marksOn) setEvPoints(sm.marks);
+    // snowflake marks / tiles: float +1 ❄ over each collected cell so the reward is unmistakable
+    const flakeCells = res.removed.filter((rm) => rm.cell.mark || (flakesOn && rm.cell.kind === "pumpkin"));
+    flakeCells.forEach((rm, j) => { const rc = cellCenter(rm.pos.c, rm.pos.r, s, k); setTimeout(() => addText(rc.x, rc.y - H * 0.25, "+1 ❄", "#2A82D9"), 110 + 55 * j); });
     // thawed ice: a light-blue bonus over each cell
     res.thawed.forEach((tp, j) => { const tc = cellCenter(tp.c, tp.r, s, k); setTimeout(() => addText(tc.x, tc.y - H * 0.2, `+${ICE_BONUS}`, "#3B8BD9"), 160 + 60 * j); });
 
@@ -619,7 +695,7 @@ export default function GameScreen(props: Props) {
       }
       return n;
     });
-  }, [combo, props.rules, props.beeIds, s, k, H, size.width, size.height, addText, shake, movesPulse, eventOn, flakesOn]);
+  }, [combo, props.rules, props.beeIds, s, k, H, size.width, size.height, addText, shake, movesPulse, eventOn, flakesOn, marksOn]);
 
   // ----- end of round -----
   const onFinishRef = useRef(props.onFinish);
@@ -693,9 +769,18 @@ export default function GameScreen(props: Props) {
   const STARS = props.mode === "weekend" ? WEEKEND_STARS : DAILY_STARS;
   const showHint = () => {
     if (busy.current || finished || pathRef.current.length) { hError(); return; }
-    const best = findBestPath(boardRef.current, 6, 3000);
-    if (best.length >= 3) { hLight(); setHint(best.slice(0, Math.min(best.length, 5))); } else hError();
+    const best = findBestPath(boardRef.current, 8, 5000);
+    if (best.length >= 3) {
+      const shown = best.slice(0, Math.min(best.length, 6));
+      hLight();
+      setHint(shown);
+      setHintRun((r) => r + 1);
+      setHintBanner(shown.length);
+      if (hintTimer.current) clearTimeout(hintTimer.current);
+      hintTimer.current = setTimeout(() => setHintBanner(0), 2600);
+    } else hError();
   };
+  useEffect(() => () => { if (hintTimer.current) clearTimeout(hintTimer.current); }, []);
   const bestChain = summary.current.chains.reduce((m, n) => (n > m ? n : m), 0);
   const nextStar = isDaily ? STARS.find((x) => x > score) : undefined;
   const toGoal = isDaily ? (nextStar !== undefined ? nextStar - score : 0) : Math.max(0, props.best - score);
@@ -740,18 +825,19 @@ export default function GameScreen(props: Props) {
           <Stat small={narrow} label={t("game.statBest")} value={bestChain ? `${bestChain}` : "–"} a11y={`${t("game.statBest")}: ${bestChain}`} />
           <Stat small={narrow} label={isDaily ? t("game.statToStar") : t("game.statToBest")} icon={ART.starOff} value={isDaily && nextStar === undefined ? "✓" : fmt(toGoal)}
             a11y={`${isDaily ? t("game.statToStar") : t("game.statToBest")}: ${fmt(toGoal)}`} />
-          {flakesOn || marksOn ? <Stat icon={marksOn ? ART.mark : ART.flake} value={`${evPoints}`} color={K.fg("#2E6FA8")} a11y={`${t("win.flakes")}: ${evPoints}`} /> : null}
+          {flakesOn || marksOn ? <Stat small={narrow} label={t("win.statFlakes")} icon={ART.flake} value={`${evPoints}`} color={K.fg("#2E6FA8")} a11y={`${t("win.flakes")}: ${evPoints}`} /> : null}
           {eventOn ? <Stat icon={ART.point} value={`${evPoints}`} color={K.fg("#C25E00")} a11y={t("ev.pointsLabel", { n: evPoints })} /> : null}
           {props.dayColor ? (
             <Stat icon={ART.cells[props.dayColor.color]} dim={!props.dayColor.active} value={props.dayColor.active ? "×1.5" : ""}
               a11y={props.dayColor.active ? `${t("pz.dayColor")}: ${colorName(props.dayColor.color)} ×1.5` : `${t("pz.dayColor")}: ${t("game.dayColorOff")}`} />
           ) : null}
-          <Press onPress={showHint} style={styles.hintBtn} accessibilityRole="button" accessibilityLabel={`${t("game.hintBtn")}: ${t("game.hintBtnSub")}`}>
-            <Text style={{ fontSize: 20, lineHeight: 24 }}>💡</Text>
+          <Press onPress={showHint} style={styles.hintWrap} accessibilityRole="button" accessibilityLabel={`${t("game.hintBtn")}: ${t("game.hintBtnSub")}`}>
+            <View style={styles.hintBtn}><Text style={{ fontSize: 17, lineHeight: 20 }}>💡</Text></View>
+            <Txt v="tiny" color={C.honeyDark} numberOfLines={1} style={{ fontSize: narrow ? 7.5 : 8.5, lineHeight: 10, marginTop: 2 }}>{t("game.hintBtn").toUpperCase()}</Txt>
           </Press>
         </View>
         {/* the chain being drawn floats over the gap under the panel, so it takes no room from the board */}
-        <View pointerEvents="none" style={styles.chainFloat}><ChainChip store={pathStore} given={snap} bombAt={props.rules.bombAt} /></View>
+        <View pointerEvents="none" style={styles.chainFloat}><ChainChip store={pathStore} given={snap} bombAt={props.rules.bombAt} hintBanner={hintBanner} /></View>
       </View>
 
       {/* board */}
@@ -781,7 +867,8 @@ export default function GameScreen(props: Props) {
               pos={l.c * 100 + l.r}
             />
           ))}
-          {/* path */}
+          {/* hint guide & drag path */}
+          {hint.length >= 3 && path.length === 0 ? <HintLine path={hint} run={hintRun} s={s} k={k} /> : null}
           <PathLine store={pathStore} given={snap} s={s} k={k} />
           {pops.map((fx) => <Pop key={fx.key} fx={fx} onDone={removePop} />)}
           {texts.map((t) => <FloatText key={t.id} {...t} onDone={removeText} />)}
@@ -910,7 +997,8 @@ const styles = themed(() => StyleSheet.create({
   moves: { width: 56, height: 48, borderRadius: 16, backgroundColor: C.honeyDeep, alignItems: "center", justifyContent: "center" },
   stats: { flexDirection: "row", alignItems: "center", gap: 4, marginTop: 10, paddingTop: 8, borderTopWidth: 1.5, borderTopColor: C.line },
   stat: { flex: 1, minWidth: 0, alignItems: "center" },
-  hintBtn: { width: 40, height: 40, borderRadius: 20, backgroundColor: "#FFC94A", borderBottomWidth: 3, borderColor: "#E09A12", alignItems: "center", justifyContent: "center" },
+  hintWrap: { alignItems: "center", justifyContent: "center", minWidth: 44 },
+  hintBtn: { width: 34, height: 34, borderRadius: 17, backgroundColor: "#FFC94A", borderBottomWidth: 3, borderColor: "#E09A12", alignItems: "center", justifyContent: "center" },
   howTo: { marginHorizontal: 24, paddingHorizontal: 14, paddingVertical: 6, borderRadius: 14 },
   chainFloat: { position: "absolute", left: 0, right: 0, bottom: -16, alignItems: "center" },
   chip: { flexDirection: "row", alignItems: "center", gap: 4, backgroundColor: K.bg("#FFF"), borderRadius: 14, paddingHorizontal: 10, height: 28, ...shadow, ...(isNight() ? { borderWidth: 1.5, borderColor: C.cardEdge } : null) },

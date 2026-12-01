@@ -213,11 +213,13 @@ function DayTile({ n, st, cell, wide, onPress, hl }: { n: number; st: AdventStat
 
 /**
  * The window opening, one clock (ms) and every layer a pure function of it, sampled for the native driver:
- * the door peeks (light leaks out), swings open with a little overshoot; the box flies out of the window to the front
- * while the frame steps back into the dark; the box shakes, squashes, the lid pops off in a flash and the gift jumps
- * out over slowly turning rays. A tap skips to the end.
+ * 1. The door peeks (warm light leaks out), then swings wide around its brass hinge pin (pure matrix pivot, no slab artifacts).
+ * 2. Once open, the gift box (composed from gift_base + gift_lid from frame 0, so there is zero angle/position jump) emerges
+ *    from the glowing hollow to center stage while the doorway softly recedes into the background.
+ * 3. The gift wiggles, its lid rattles and squashes down, then pops cleanly upward as rays, sparkles and the reward rise out
+ *    of the open box mouth. A tap skips straight to the end.
  */
-const T_END = 2400, T_POP = 1720, T_STEP = 20;
+const T_END = 2360, T_POP = 1580, T_STEP = 20;
 const clamp01 = (x: number) => Math.max(0, Math.min(1, x));
 const prog = (t: number, a: number, b: number) => clamp01((t - a) / (b - a));
 const eOut = (x: number) => 1 - (1 - x) ** 3;
@@ -231,7 +233,7 @@ function track(clock: Animated.Value, f: (t: number) => number, unit = "") {
 
 /** the hollow behind the door: a flat-top hexagon from a bar and two squashed diamonds (no clip-path in RN) */
 function Recess({ w, h }: { w: number; h: number }) {
-  const side = h / Math.SQRT2, kx = (0.48 * w) / h, c = "#4A2214";
+  const side = h / Math.SQRT2, kx = (0.48 * w) / h, c = "#3E1C10";
   const diamond = (cx: number) => (
     <View style={{ position: "absolute", left: cx - side / 2, top: (h - side) / 2, width: side, height: side, backgroundColor: c, transform: [{ scaleX: kx }, { rotate: "45deg" }] }} />
   );
@@ -266,7 +268,7 @@ function Scene({ w, h, r, run, closed, locked, reduced, onDone }: {
     k.setValue(0);
     const a = Animated.timing(k, { toValue: T_END, duration: T_END, easing: Easing.linear, useNativeDriver: true });
     a.start(({ finished: f }) => { if (f) finish(); });
-    timers.current = [setTimeout(hLight, 380), setTimeout(hSuccess, T_POP)];
+    timers.current = [setTimeout(hLight, 280), setTimeout(hSuccess, T_POP)];
     const loops = [
       Animated.loop(Animated.timing(spin, { toValue: 1, duration: 16000, easing: Easing.linear, useNativeDriver: true })),
       Animated.loop(Animated.sequence([
@@ -279,126 +281,156 @@ function Scene({ w, h, r, run, closed, locked, reduced, onDone }: {
   }, [run, reduced, closed]); // eslint-disable-line react-hooks/exhaustive-deps
   const skip = () => { if (finished.current) return; k.stopAnimation(); k.setValue(T_END); finish(); };
 
-  const cw = closed ? 125 : Math.min(w * 0.72, 224), chH = cw * 0.866, top = closed ? 16 : 10;
-  const dw = cw * 0.84, dh = chH * 0.86, rw = cw * 0.72, rh = chH * 0.75;
-  // the door is a slab: tinted copies behind its face slide out sideways as it turns (sin of the angle), so its edge shows
-  const SLAB = 9, thick = dw * 0.085;
-  const EDGE = ["#E2A43A", "#D6962F", "#C98828", "#BB7A22", "#AC6C1E", "#9C5E1A", "#8C5217", "#7C4614", "#6C3B11"];
+  const cw = closed ? 125 : Math.min(w * 0.68, 212), frameH = (cw * 390) / 460, chH = frameH, top = closed ? 16 : 8;
+  const dw = cw * 0.84, dh = chH * 0.87, rw = cw * 0.72, rh = chH * 0.75;
+  // pivot cleanly around the brass hinge pin (13% from the door's left edge) using pure transform matrices (reliable on Android)
+  const hingeShift = dw / 2 - dw * 0.13;
   const door = (deg?: (t: number) => number, shade?: Animated.AnimatedInterpolation<number>) => {
-    const box = { position: "absolute" as const, left: cw * 0.08, top: chH * 0.07, width: dw, height: dh };
-    const rot = deg ? [{ perspective: 650 }, { rotateY: track(k, deg, "deg") }] : [];
-    const layer = (i: number) => (
-      <Animated.View key={i} style={[box, { transform: [{ translateX: track(k, (t) => (thick * (SLAB - i)) / SLAB * Math.sin((-deg!(t) * Math.PI) / 180)) }] }]}>
-        <Animated.View style={{ width: dw, height: dh, transformOrigin: "7% 46%", transform: rot }}>
-          <Image source={ADV.hatch} resizeMode="stretch" style={{ width: dw, height: dh, tintColor: EDGE[SLAB - 1 - i] }} />
-        </Animated.View>
-      </Animated.View>
-    );
-    return (<>
-      {deg ? Array.from({ length: SLAB }, (_, i) => layer(i)) : null}
-      <Animated.View style={[box, { transformOrigin: "7% 46%", transform: rot }]}>
+    const box = { position: "absolute" as const, left: (cw - dw) / 2, top: (chH - dh) / 2, width: dw, height: dh };
+    const rot = deg ? [{ translateX: -hingeShift }, { perspective: 720 }, { rotateY: track(k, deg, "deg") }, { translateX: hingeShift }] : [];
+    return (
+      <Animated.View style={[box, { transform: rot }]}>
         <Image source={ADV.hatch} style={{ width: dw, height: dh }} resizeMode="stretch" />
         {shade ? <Animated.Image source={ADV.hatch} resizeMode="stretch" style={{ position: "absolute", left: 0, top: 0, width: dw, height: dh, tintColor: "#2A120A", opacity: shade }} /> : null}
         {locked ? <Lock z={21} /> : null}
       </Animated.View>
-    </>);
+    );
   };
   const chamber = (extra?: React.ReactNode, deg?: (t: number) => number, frame?: object, shade?: Animated.AnimatedInterpolation<number>) => (
     <Animated.View pointerEvents="none" style={[{ position: "absolute", top, left: (w - cw) / 2, width: cw, height: chH }, frame]}>
-      <Image source={ADV.frame} style={{ position: "absolute", left: 0, top: 0, width: cw, height: (cw * 390) / 460 }} resizeMode="contain" />
-      <View style={{ position: "absolute", left: cw * 0.14, top: chH * 0.13 }}><Recess w={rw} h={rh} /></View>
+      <Image source={ADV.frame} style={{ position: "absolute", left: 0, top: 0, width: cw, height: frameH }} resizeMode="contain" />
+      <View style={{ position: "absolute", left: (cw - rw) / 2, top: (chH - rh) / 2 }}><Recess w={rw} h={rh} /></View>
       {extra}
       {door(deg, shade)}
     </Animated.View>
   );
   if (closed) return <View style={{ height: h, width: w }}>{chamber()}</View>;
 
-  // geometry: the box ends at the bottom of the scene, the gift above it, both on the centre line
+  // gift box geometry (420px art space): gift_base + gift_lid align seamlessly at lidOffset = 53/420 of boxW (zero swap/jump)
   const winY = top + chH * 0.5;
-  const sw = Math.min(w * 0.6, 166), sh = sw * 1.5;
-  const boxW = sw * 0.743, boxH = (boxW * 315) / 300, lidH = (sw * 295) / 420;
-  const yF = h - 12 - boxH / 2;
-  const boxCy = sh * 0.385 + boxH / 2; // the closed box's centre inside its group
-  const rs = Math.min(sw * 0.66, 112);
-  const yR = yF - boxH / 2 - rs * 0.22, yFrom = yF - boxH * 0.15;
-  const rays = Math.min(w * 1.05, 340), glow = Math.min(w * 0.95, 300);
+  const boxW = Math.min(w * 0.56, h * 0.56, 162);
+  const baseH = (boxW * 335) / 420, lidH = (boxW * 295) / 420;
+  const lidOffset = (boxW * 53) / 420;
+  const stageH = baseH + lidOffset;
+  const stageTop = h - stageH - 6;
+  const stageCy = stageTop + stageH * 0.56; // center of the closed box for its arc out of the doorway
+  const baseTopInStage = lidOffset;
+  const rs = Math.min(boxW * 0.68, 108);
+  const yR = Math.max(rs * 0.58 + 4, stageTop + baseTopInStage - rs * 0.24);
+  const yFrom = stageTop + baseTopInStage + baseH * 0.22;
+  const rays = Math.min(w * 1.05, 330), glow = Math.min(w * 0.92, 290);
 
-  // door: a peek of light, then the swing with a little overshoot
-  const doorDeg = (t: number) => (t < 380 ? -13 * Math.sin(Math.PI * prog(t, 0, 380)) - 4 * prog(t, 0, 380) ** 2 : -4 - 74 * back(prog(t, 380, 980), 1.3));
-  const recede = (t: number) => eInOut(prog(t, 900, 1300));
-  const outX = (t: number) => prog(t, 720, 1280);
-  const wiggle = (t: number) => (t < 1320 || t >= T_POP ? 0 : Math.sin(prog(t, 1320, T_POP) * Math.PI * 6) * 5 * (1 - 0.4 * prog(t, 1320, T_POP)));
-  const squash = (t: number) => prog(t, 1540, T_POP) ** 2 * (t < T_POP ? 1 : 0);
-  const release = (t: number) => (t < T_POP ? 0 : Math.exp(-5 * prog(t, T_POP, 2100)) * Math.cos(prog(t, T_POP, 2100) * 9));
-  const boxScale = (t: number) => 0.28 + 0.72 * back(outX(t), 1.6);
-  const lidT = (t: number) => eOut(prog(t, T_POP, 2180));
-  const riseT = (t: number) => prog(t, 1780, 2300);
-  const after = (t: number) => (t < T_POP ? 0 : 1);
+  // 1) Door: brief suspense peek (0–260ms), then smooth wide swing (260–820ms) stopping at -82° (never mirror-flips)
+  const doorDeg = (t: number) => (t < 260
+    ? -14 * Math.sin(Math.PI * prog(t, 0, 260)) - 4 * prog(t, 0, 260) ** 2
+    : -4 - 78 * eOut(prog(t, 260, 820)));
+  // doorway softly recedes once the gift has emerged so the reveal stage stays clean
+  const recede = (t: number) => eInOut(prog(t, 760, 1180));
+  // 2) Gift emerges only after the door is open (660–1120ms), landing smoothly on center stage
+  const outX = (t: number) => prog(t, 660, 1120);
+  const land = (t: number) => Math.sin(Math.PI * prog(t, 1050, 1220)) * 0.06;
+  const wiggle = (t: number) => (t < 1180 || t >= T_POP ? 0 : Math.sin(prog(t, 1180, T_POP) * Math.PI * 5) * 4.5 * (1 - 0.35 * prog(t, 1180, T_POP)));
+  // continuous squash-into-stretch envelope across T_POP (zero discontinuity at pop)
+  const env = (t: number) => {
+    if (t < T_POP) return eInOut(prog(t, 1400, T_POP));
+    const u = prog(t, T_POP, 2120);
+    return Math.cos(u * Math.PI * 3.5) * Math.exp(-2.1 * u) * (1 - u);
+  };
+  const boxScale = (t: number) => 0.34 + 0.66 * eOut(outX(t));
+  const boxSx = (t: number) => boxScale(t) * (1 + 0.09 * env(t) + land(t));
+  const boxSy = (t: number) => boxScale(t) * (1 - 0.11 * env(t) - land(t));
+  // 3) Lid rattles before T_POP, then pops upward on a smooth arc and fades out
+  const rattle = (t: number) => prog(t, 1180, 1550);
+  const lidU = (t: number) => prog(t, T_POP, 2140);
+  const lidE = (t: number) => eOut(lidU(t));
+  const lidY = (t: number) => (t < T_POP
+    ? -Math.abs(Math.sin(rattle(t) * Math.PI * 3)) * 5 * (1 - 0.25 * rattle(t))
+    : -1.2 * lidH * lidE(t) + 0.32 * lidH * lidU(t) ** 2);
+  const lidX = (t: number) => (t < T_POP ? 0 : -0.3 * boxW * lidE(t));
+  const lidRot = (t: number) => (t < T_POP
+    ? Math.sin(rattle(t) * Math.PI * 3) * 3.2
+    : -28 * lidE(t));
+  const riseT = (t: number) => prog(t, T_POP + 50, 2240);
   const parts = giftParts(r);
+
+  // shared gift group transform (kept on both base and lid so reward can layer cleanly BETWEEN base and lid)
+  const giftTy = track(k, (t) => (winY - stageCy) * (1 - eOut(outX(t))) - 18 * Math.sin(Math.PI * outX(t)) + 4 * eOut(prog(t, T_POP, 2100)));
+  const giftRot = track(k, (t) => -8 * (1 - eOut(outX(t))) + wiggle(t), "deg");
+  const giftSx = track(k, boxSx);
+  const giftSy = track(k, boxSy);
+  const giftOp = track(k, (t) => prog(t, 660, 800));
+  const giftTransform = [{ translateY: giftTy }, { rotate: giftRot }, { scaleX: giftSx }, { scaleY: giftSy }];
+
   return (
     <View style={{ height: h, width: w }}>
       {chamber(
         <Animated.Image source={ADV.glow} style={{
           position: "absolute", left: cw * 0.1, top: chH * 0.05, width: cw * 0.8, height: cw * 0.8,
-          opacity: track(k, (t) => (t < 380 ? 0.5 * Math.sin(Math.PI * prog(t, 0, 380)) + 0.2 * prog(t, 0, 380) : 0.2 + 0.8 * eOut(prog(t, 380, 800)))),
+          opacity: track(k, (t) => (t < 260 ? 0.55 * Math.sin(Math.PI * prog(t, 0, 260)) + 0.2 * prog(t, 0, 260) : 0.2 + 0.8 * eOut(prog(t, 260, 720)))),
         }} />,
         doorDeg,
         {
-          opacity: track(k, (t) => 1 - 0.55 * recede(t)),
-          transform: [{ scale: track(k, (t) => 1 - 0.08 * recede(t)) }],
+          opacity: track(k, (t) => 1 - 0.86 * recede(t)),
+          transform: [
+            { translateY: track(k, (t) => -16 * recede(t)) },
+            { scale: track(k, (t) => 1 - 0.18 * recede(t)) },
+          ],
         },
-        track(k, (t) => 0.45 * eOut(prog(t, 380, 900))), // the door turns away from the light
+        track(k, (t) => 0.38 * eOut(prog(t, 260, 820))),
       )}
+      {/* turning rays & golden flash behind the open box and reward */}
       <Animated.Image source={ADV.rays} style={{
         position: "absolute", left: (w - rays) / 2, top: yR - rays / 2, width: rays, height: rays,
-        opacity: track(k, (t) => 0.6 * eOut(prog(t, 1800, 2350))),
-        transform: [{ scale: track(k, (t) => 0.5 + 0.5 * back(prog(t, 1800, 2350), 1.2)) }, { rotate: spin.interpolate({ inputRange: [0, 1], outputRange: ["0deg", "360deg"] }) }],
+        opacity: track(k, (t) => 0.62 * eOut(prog(t, T_POP + 60, 2260))),
+        transform: [{ scale: track(k, (t) => 0.45 + 0.55 * back(prog(t, T_POP + 60, 2260), 1.15)) }, { rotate: spin.interpolate({ inputRange: [0, 1], outputRange: ["0deg", "360deg"] }) }],
       }} />
       <Animated.Image source={ADV.glow} style={{
         position: "absolute", left: (w - glow) / 2, top: yR - glow / 2, width: glow, height: glow,
-        opacity: track(k, (t) => (t < T_POP ? 0.25 * prog(t, 1000, T_POP) : 1 - 0.5 * eOut(prog(t, T_POP, 2150)))),
-        transform: [{ scale: track(k, (t) => (t < T_POP ? 0.6 : 0.6 + 0.6 * eOut(prog(t, T_POP, 1950)))) }],
+        opacity: track(k, (t) => (t < T_POP ? 0.3 * prog(t, 980, T_POP) : 1 - 0.48 * eOut(prog(t, T_POP, 2100)))),
+        transform: [{ scale: track(k, (t) => (t < T_POP ? 0.55 + 0.15 * prog(t, 1180, T_POP) : 0.7 + 0.55 * eOut(prog(t, T_POP, 1920)))) }],
       }} />
-      {/* the box's shadow on the floor */}
+      {/* floor shadow under the gift box */}
       <Animated.Image source={ADV.glow} resizeMode="stretch" style={{
-        position: "absolute", left: (w - boxW * 1.4) / 2, top: yF + boxH / 2 - 15, width: boxW * 1.4, height: 28, tintColor: "#0A0306",
-        opacity: track(k, (t) => 0.7 * eOut(prog(t, 1000, 1280))),
-        transform: [{ scaleX: track(k, (t) => 0.4 + 0.6 * eOut(prog(t, 1000, 1280)) * (1 + 0.08 * squash(t) - 0.1 * release(t))) }],
+        position: "absolute", left: (w - boxW * 1.15) / 2, top: stageTop + stageH - 16, width: boxW * 1.15, height: 26, tintColor: "#0A0306",
+        opacity: track(k, (t) => 0.68 * eOut(prog(t, 920, 1160))),
+        transform: [{ scaleX: track(k, (t) => 0.45 + 0.55 * eOut(prog(t, 920, 1160)) * (1 + 0.08 * env(t))) }],
       }} />
+      {/* gift base (behind the rising reward so the reward pops cleanly out of the box mouth) */}
       <Animated.View pointerEvents="none" style={{
-        position: "absolute", left: (w - sw) / 2, top: yF - boxCy, width: sw, height: sh, transformOrigin: `50% ${(boxCy / sh) * 100}%`,
-        opacity: track(k, (t) => prog(t, 720, 860)),
-        transform: [
-          { translateY: track(k, (t) => (winY - yF) * (1 - eOut(outX(t))) - 22 * Math.sin(Math.PI * outX(t))) },
-          { rotate: track(k, (t) => -10 * (1 - back(outX(t), 1.2)) + wiggle(t), "deg") },
-          { scaleX: track(k, (t) => boxScale(t) * (1 + 0.07 * squash(t) - 0.06 * release(t))) },
-          { scaleY: track(k, (t) => boxScale(t) * (1 - 0.09 * squash(t) + 0.12 * release(t))) },
-        ],
+        position: "absolute", left: (w - boxW) / 2, top: stageTop, width: boxW, height: stageH,
+        opacity: giftOp, transform: giftTransform,
       }}>
-        <Animated.Image source={ADV.giftBase} resizeMode="contain" style={{ position: "absolute", left: 0, top: sh * 0.46875, width: sw, height: (sw * 335) / 420, opacity: track(k, after) }} />
-        <Animated.Image source={ADV.giftClosed} resizeMode="contain" style={{ position: "absolute", left: sw * 0.127, top: sh * 0.385, width: boxW, height: boxH, opacity: track(k, (t) => 1 - after(t)) }} />
+        <Image source={ADV.giftBase} resizeMode="contain" style={{ position: "absolute", left: 0, top: baseTopInStage, width: boxW, height: baseH }} />
+      </Animated.View>
+      {/* reward icon: rises smoothly from inside the open box mouth to the lit center above it */}
+      <Animated.View pointerEvents="none" style={{
+        position: "absolute", left: (w - rs) / 2, top: yR - rs / 2, width: rs, height: rs, alignItems: "center", justifyContent: "center",
+        opacity: track(k, (t) => prog(t, T_POP + 40, T_POP + 170)),
+        transform: [
+          { translateY: Animated.add(track(k, (t) => (yFrom - yR) * (1 - eOut(riseT(t)))), bob.interpolate({ inputRange: [0, 1], outputRange: [0, -4] })) },
+          { scale: track(k, (t) => 0.35 + 0.65 * back(riseT(t), 1.9)) },
+        ],
+      }}>{parts[0]?.icon(rs)}</Animated.View>
+      {/* gift lid (sits seamlessly on the base, rattles, then launches up and fades out) */}
+      <Animated.View pointerEvents="none" style={{
+        position: "absolute", left: (w - boxW) / 2, top: stageTop, width: boxW, height: stageH,
+        opacity: giftOp, transform: giftTransform,
+      }}>
         <Animated.Image source={ADV.giftLid} resizeMode="contain" style={{
-          position: "absolute", left: 0, top: sh * 0.334635, width: sw, height: lidH,
-          opacity: track(k, (t) => after(t) * (1 - prog(t, 1960, 2180))),
+          position: "absolute", left: 0, top: 0, width: boxW, height: lidH,
+          opacity: track(k, (t) => 1 - prog(t, 1860, 2140)),
           transform: [
-            { translateX: track(k, (t) => -0.3 * sw * lidT(t)) },
-            { translateY: track(k, (t) => -1.15 * lidH * lidT(t) + 0.25 * lidH * prog(t, 1960, 2180) ** 2) },
-            { rotate: track(k, (t) => -32 * lidT(t), "deg") },
+            { translateX: track(k, lidX) },
+            { translateY: track(k, lidY) },
+            { rotate: track(k, lidRot, "deg") },
           ],
         }} />
       </Animated.View>
-      <Animated.View pointerEvents="none" style={{
-        position: "absolute", left: (w - rs) / 2, top: yR - rs / 2, width: rs, height: rs, alignItems: "center", justifyContent: "center",
-        opacity: track(k, (t) => prog(t, 1780, 1880)),
-        transform: [
-          { translateY: Animated.add(track(k, (t) => (yFrom - yR) * (1 - eOut(riseT(t)))), bob.interpolate({ inputRange: [0, 1], outputRange: [0, -4] })) },
-          { scale: track(k, (t) => 0.3 + 0.7 * back(riseT(t), 2.2)) },
-        ],
-      }}>{parts[0]?.icon(rs)}</Animated.View>
+      {/* foreground sparkle burst */}
       <Animated.Image source={ADV.sparkles} resizeMode="contain" style={{
-        position: "absolute", left: (w - sw * 1.3) / 2, top: yR - (sw * 1.3 * 410) / 420 / 2, width: sw * 1.3, height: (sw * 1.3 * 410) / 420,
-        opacity: track(k, (t) => (t < T_POP ? 0 : prog(t, T_POP, 1800) * (1 - prog(t, 2000, 2380)))),
-        transform: [{ scale: track(k, (t) => 0.5 + 0.8 * eOut(prog(t, T_POP, 2380))) }],
+        position: "absolute", left: (w - boxW * 1.35) / 2, top: yR - (boxW * 1.35 * 410) / 420 / 2, width: boxW * 1.35, height: (boxW * 1.35 * 410) / 420,
+        opacity: track(k, (t) => (t < T_POP ? 0 : prog(t, T_POP, T_POP + 120) * (1 - prog(t, 1920, 2320)))),
+        transform: [{ scale: track(k, (t) => 0.55 + 0.72 * eOut(prog(t, T_POP, 2320))) }],
       }} />
       <Pressable onPress={skip} style={StyleSheet.absoluteFill} accessible={false} />
     </View>

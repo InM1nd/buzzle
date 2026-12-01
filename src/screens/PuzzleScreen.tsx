@@ -181,7 +181,7 @@ export default function PuzzleScreen({ s, now, onPlay, onBuyBooster, onClaimTrac
         <Rule img={ART.flame} title={t("pz.r4")} text={t("pz.r4t")} />
         {halloween ? <Rule img={ART.pumpkin} title={t("ev.rPumpkin")} text={t("ev.rPumpkinT")} /> : null}
         {winter ? <Rule img={ART.pumpkin} title={t("win.rFlake")} text={t("win.rFlakeT")} /> : null}
-        {winter ? <Rule img={ART.mark} title={t("win.rMark")} text={t("win.rMarkT")} /> : null}
+        {winter ? <Rule img={ART.cells[1]} corner={ART.mark} title={t("win.rMark")} text={t("win.rMarkT")} /> : null}
         {winter ? <Rule img={ART.cells[3]} overlay={ART.ice} title={t("win.rIce")} text={t("win.rIceT", { n: ICE_BONUS })} /> : null}
         {halloween ? <Rule img={ART.cells[3]} overlay={ART.ghost} title={t("ev.rGhost")} text={t("ev.rGhostT")} /> : null}
       </Card>
@@ -249,12 +249,13 @@ function ModeCard({ icon, title, sub, extra, bg, border, dark, button }: {
   );
 }
 
-function Rule({ img, overlay, title, text }: { img: number; overlay?: number; title: string; text: string }) {
+function Rule({ img, overlay, corner, title, text }: { img: number; overlay?: number; corner?: number; title: string; text: string }) {
   return (
     <View style={{ flexDirection: "row", gap: 12, marginBottom: 10, alignItems: "center" }}>
       <View style={{ width: 44, height: 38 }}>
         <Image source={img} style={{ width: 44, height: 38 }} resizeMode="contain" />
         {overlay ? <Image source={overlay} style={{ position: "absolute", width: 44, height: 38 }} /> : null}
+        {corner ? <Image source={corner} style={{ position: "absolute", right: 0, top: -2, width: 19, height: 19 }} resizeMode="contain" /> : null}
       </View>
       <View style={{ flex: 1 }}>
         <Txt v="h3" style={{ fontSize: 15 }}>{title}</Txt>

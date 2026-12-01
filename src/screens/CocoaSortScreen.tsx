@@ -7,7 +7,7 @@
  * Art: assets/art/cocoa (interface C): the glass is an image drawn over the liquid, the liquid box comes from vessel_layout.json.
  */
 import React, { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
-import { Animated, Easing, Image, StyleSheet, Text, View } from "react-native";
+import { Animated, Easing, Image, Pressable, StyleSheet, Text, View } from "react-native";
 import { t, tx } from "../i18n";
 import { Board, CAP, Cup, TRAY, complete, isWon, levelAt, pour, shape, stars, twists } from "../logic/cocoaSort";
 import { addBackListener } from "../platform/back";
@@ -30,10 +30,8 @@ const ADD = require("../../assets/art/cocoa/icon_add_mug.webp");
 const STEAM = require("../../assets/art/cocoa/steam.webp");
 const SPARKLES = require("../../assets/art/cocoa/sparkles.webp");
 /** #76 (scripts/cocoa_chalk_art.py): a warm light in the middle of the cafe wall with darker edges, so the drinks and the
- *  glass read against the brown backdrop; the chalkboard on the counter front */
+ *  glass read against the brown backdrop */
 const WALL = require("../../assets/art/cocoa/wall_light.webp");
-const CHALK = require("../../assets/art/cocoa/chalkboard.webp");
-const CHALK_INK = "#F4F1E8";
 /** side light over the drink (scripts/cocoa_liquid_light.py): dark at the walls, a highlight at 30 % */
 const LIGHT = require("../../assets/art/cocoa/liquid_light.webp");
 /** a finished drink gets its topping (cocoa, sbiten, mint tea, berry morse, honey milk; the two extra drinks have none) */
@@ -87,7 +85,7 @@ const V = {
 };
 /** Mugs in rows of 3 or 4 on shelves spread over the height; Zhuzha's counter at the bottom (tools on its front, she and
  *  her speech bubble on top, her mug at the right end when the level has orders). A mug cell is square. */
-const FRONT = 70; // the counter's front panel with the tools
+const FRONT = 74; // the counter's wooden front panel with the tools
 function layout(n: number, W: number, H: number, withTray: boolean): Geo {
   const gap = 2;
   const ts = Math.max(74, Math.min(100, W * 0.24));
@@ -473,11 +471,14 @@ export default function CocoaSortScreen({ level, onWin, onExit, flakes }: { leve
                 );
               })}
 
-              {/* the counter: plank and front panel */}
+              {/* the counter: warm wooden plank and carved cedar front panel matching the cafe */}
               <View style={[ui.counterFront, { top: geo.counter.top, height: FRONT + insets.bottom + 12 }]}>
-                <Image source={CHALK} resizeMode="stretch" style={StyleSheet.absoluteFill} />
+                <View style={ui.counterShadow} />
+                <View style={ui.counterInset} />
               </View>
-              <View style={[ui.counterTop, { top: geo.counter.top - 7 }]} />
+              <View style={[ui.counterTop, { top: geo.counter.top - 7 }]}>
+                <View style={ui.counterHighlight} />
+              </View>
               <View style={[ui.bubble, { left: geo.counter.bubble.l, width: geo.counter.bubble.r - geo.counter.bubble.l, top: geo.counter.bubble.t, minHeight: Math.min(54, geo.counter.bubble.h), maxHeight: geo.counter.bubble.h }]}>
                 <View style={ui.bubbleTail} />
                 <Txt v="small" numberOfLines={3} style={{ fontSize: 13, lineHeight: 17 }}>{msg}</Txt>
@@ -501,10 +502,10 @@ export default function CocoaSortScreen({ level, onWin, onExit, flakes }: { leve
               })() : null}
               <Zhuzha ref={zhu} x={geo.counter.zx} y={geo.counter.zy} size={geo.counter.zs} reduce={!!reduce}
                 toX={geo.tray ? geo.tray.x + geo.ts / 2 - geo.counter.zs / 2 : null} toY={geo.tray ? geo.tray.y - geo.counter.zs * 0.75 : null} w={geo.w} top={geo.counter.top} />
-              <View style={[ui.tools, { top: geo.counter.top + 8 }]}>
-                <ChalkTool icon={UNDO} badge={play.undos} caption={t("cs.undoT")} label={t("cs.undo", { n: play.undos })} off={!play.undos || !play.history.length || !!pouring} onPress={undo} />
-                <ChalkTool icon={ADD} badge={play.added ? 0 : 1} caption={t("cs.mugT")} label={t("cs.addMug", { n: play.added ? 0 : 1 })} off={play.added || won || !!pouring} onPress={addMug} />
-                <ChalkTool glyph="↻" caption={t("cs.againT")} label={t("cs.restart")} off={!!pouring} onPress={restart} />
+              <View style={[ui.tools, { top: geo.counter.top + 11 }]}>
+                <CafeTool tone="cream" icon={UNDO} badge={play.undos} caption={t("cs.undoT")} label={t("cs.undo", { n: play.undos })} off={!play.undos || !play.history.length || !!pouring} onPress={undo} />
+                <CafeTool tone="honey" icon={ADD} badge={play.added ? 0 : 1} caption={t("cs.mugT")} label={t("cs.addMug", { n: play.added ? 0 : 1 })} off={play.added || won || !!pouring} onPress={addMug} />
+                <CafeTool tone="cream" glyph="↻" caption={t("cs.againT")} label={t("cs.restart")} off={!!pouring} onPress={restart} />
               </View>
               {pouring ? <Flying pr={pouring} geo={geo} p={p} /> : null}
             </View>
@@ -784,16 +785,43 @@ function TrayBadge({ orders, total, x, y }: { orders: Cup[]; total: number; x: n
   );
 }
 
-/** a tool on the chalkboard: a chalk-drawn sign with its icon, name and what's left */
-function ChalkTool({ icon, glyph, badge, caption, label, off, onPress }: { icon?: number; glyph?: string; badge?: number; caption: string; label: string; off: boolean; onPress: () => void }) {
+const CAFE_TONE = {
+  cream: { face: "#FFF5DF", depth: "#C58948", border: "#E9BF80", sheen: "rgba(255,255,255,0.7)", ink: "#4E2A12", badge: "#E97E24" },
+  honey: { face: "#FFC94A", depth: "#C97A0C", border: "#F2A922", sheen: "rgba(255,250,224,0.5)", ink: "#4A260C", badge: "#3BA359" },
+  off: { face: "#977356", depth: "#6E5039", border: "#AC8769", sheen: "rgba(255,255,255,0.12)", ink: "#E0CCB8", badge: "#7B5D46" },
+};
+
+/** chunky tactile 3D cafe tool button (matches Buzzle's GameButton language and the warm wooden counter) */
+function CafeTool({ tone, icon, glyph, badge, caption, label, off, onPress }: {
+  tone: "cream" | "honey"; icon?: number; glyph?: string; badge?: number; caption: string; label: string; off: boolean; onPress: () => void;
+}) {
+  const pal = off ? CAFE_TONE.off : CAFE_TONE[tone];
+  const y = useRef(new Animated.Value(0)).current;
+  const depth = 4;
+  const to = (v: number) => Animated.timing(y, { toValue: v, duration: 65, useNativeDriver: true }).start();
   return (
-    <Press onPress={off ? undefined : onPress} disabled={off} scaleTo={0.94} style={[ui.chalkBtn, { opacity: off ? 0.38 : 1 }]} accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ disabled: off }}>
-      <View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
-        {icon ? <Image source={icon} style={{ width: 22, height: 22, tintColor: CHALK_INK }} /> : <Text style={[F.black, ui.chalkText, { fontSize: 20, lineHeight: 22 }]}>{glyph}</Text>}
-        {badge !== undefined ? <View style={ui.chalkBadge}><Text style={[F.black, ui.chalkText, { fontSize: 11, lineHeight: 13 }]}>{badge}</Text></View> : null}
-      </View>
-      <Text style={[F.black, ui.chalkText, { fontSize: 12, lineHeight: 15 }]} numberOfLines={1}>{caption}</Text>
-    </Press>
+    <Pressable
+      onPress={() => { if (!off) { hLight(); onPress(); } }}
+      onPressIn={() => !off && to(depth - 1)}
+      onPressOut={() => to(0)}
+      disabled={off}
+      style={ui.toolWrap}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      accessibilityState={{ disabled: off }}
+    >
+      <View style={[ui.toolLip, { top: depth, backgroundColor: pal.depth }]} />
+      <Animated.View style={[ui.toolFace, { backgroundColor: pal.face, borderColor: pal.border, transform: [{ translateY: y }] }]}>
+        <View pointerEvents="none" style={[ui.toolSheen, { backgroundColor: pal.sheen }]} />
+        {icon ? <Image source={icon} style={{ width: 21, height: 21, tintColor: pal.ink }} /> : <Text style={[F.black, { fontSize: 20, lineHeight: 21, color: pal.ink }]}>{glyph}</Text>}
+        <Text style={[F.black, { fontSize: 11.5, lineHeight: 14, color: pal.ink, marginTop: 1 }]} numberOfLines={1}>{caption}</Text>
+      </Animated.View>
+      {badge !== undefined ? (
+        <Animated.View pointerEvents="none" style={[ui.toolBadge, { backgroundColor: pal.badge, transform: [{ translateY: y }] }]}>
+          <Text style={[F.black, { fontSize: 11, lineHeight: 13, color: "#FFFDF8" }]}>{badge}</Text>
+        </Animated.View>
+      ) : null}
+    </Pressable>
   );
 }
 
@@ -805,12 +833,17 @@ const ui = themed(() => StyleSheet.create({
   moves: { width: 56, height: 48, borderRadius: 16, backgroundColor: C.honeyDeep, alignItems: "center", justifyContent: "center" },
   starRow: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, marginTop: 6 },
   chip: { backgroundColor: K.bg("#fff"), borderRadius: 14, paddingHorizontal: 14, paddingVertical: 6, maxWidth: "100%", ...shadow, ...(isNight() ? { borderWidth: 1.5, borderColor: C.cardEdge } : null) },
-  counterTop: { position: "absolute", left: -12, right: -12, height: 14, borderRadius: 6, backgroundColor: "#B7713C", borderBottomWidth: 4, borderBottomColor: "#7A431F", ...shadow },
-  counterFront: { position: "absolute", left: -12, right: -12, overflow: "hidden", backgroundColor: "#26322C", borderTopWidth: 5, borderTopColor: "#8C5A2B" },
+  counterTop: { position: "absolute", left: -12, right: -12, height: 15, borderRadius: 6, backgroundColor: "#C57C3C", borderBottomWidth: 4, borderBottomColor: "#78401B", overflow: "hidden", ...shadow },
+  counterHighlight: { position: "absolute", left: 0, right: 0, top: 0, height: 3, backgroundColor: "rgba(255,226,176,0.45)" },
+  counterFront: { position: "absolute", left: -12, right: -12, overflow: "hidden", backgroundColor: isNight() ? "#4A2717" : "#6A391E", borderTopWidth: 2, borderTopColor: "#502914" },
+  counterShadow: { position: "absolute", left: 0, right: 0, top: 0, height: 9, backgroundColor: "rgba(32,14,5,0.34)" },
+  counterInset: { position: "absolute", left: 10, right: 10, top: 10, bottom: 8, borderRadius: 14, backgroundColor: "rgba(42,19,8,0.22)", borderWidth: 1, borderColor: "rgba(244,196,132,0.16)" },
   tools: { position: "absolute", left: 10, right: 10, flexDirection: "row", justifyContent: "center", gap: 10 },
-  chalkBtn: { flex: 1, maxWidth: 118, alignItems: "center", justifyContent: "center", gap: 1, height: 52, paddingHorizontal: 6, borderRadius: 13, borderWidth: 2, borderColor: "rgba(244,241,232,0.78)", backgroundColor: "rgba(244,241,232,0.06)" },
-  chalkText: { color: CHALK_INK, textShadowColor: "rgba(244,241,232,0.45)", textShadowRadius: 3, textShadowOffset: { width: 0, height: 0 } },
-  chalkBadge: { minWidth: 20, height: 20, borderRadius: 10, paddingHorizontal: 4, borderWidth: 1.5, borderColor: "rgba(244,241,232,0.78)", alignItems: "center", justifyContent: "center" },
+  toolWrap: { flex: 1, maxWidth: 118, height: 53 },
+  toolLip: { position: "absolute", left: 0, right: 0, bottom: 0, borderRadius: 16 },
+  toolFace: { height: 49, borderRadius: 16, borderWidth: 1.5, alignItems: "center", justifyContent: "center", paddingHorizontal: 6, overflow: "hidden", ...shadow, shadowOpacity: 0.14 },
+  toolSheen: { position: "absolute", left: 6, right: 6, top: 2, height: 7, borderRadius: 4 },
+  toolBadge: { position: "absolute", right: -4, top: -5, minWidth: 21, height: 21, borderRadius: 11, paddingHorizontal: 5, borderWidth: 2, borderColor: "#FFF8EA", alignItems: "center", justifyContent: "center", ...shadow, shadowOpacity: 0.18 },
   bubble: { position: "absolute", justifyContent: "center", backgroundColor: K.bg("#FFFDF7"), borderRadius: 16, paddingHorizontal: 12, paddingVertical: 7, borderWidth: 2, borderColor: K.bd("#F0D9B5"), ...shadow },
   bubbleTail: { position: "absolute", left: -7, top: "50%", marginTop: -6, width: 12, height: 12, backgroundColor: K.bg("#FFFDF7"), borderLeftWidth: 2, borderBottomWidth: 2, borderColor: K.bd("#F0D9B5"), transform: [{ rotate: "45deg" }] },
   badge: { flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 7, paddingVertical: 2, borderRadius: 10, backgroundColor: K.bg("#FFFDF7"), borderWidth: 1.5, borderColor: K.bd("#F0D9B5") },

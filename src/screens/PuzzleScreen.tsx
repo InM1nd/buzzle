@@ -17,7 +17,13 @@ import { activeEvent } from "../logic/event";
 import { decemberDate, winterId } from "../logic/winter";
 import { ICE_BONUS } from "../logic/board";
 /* eslint-disable-next-line @typescript-eslint/no-require-imports */
-const COCOA_ICON = require("../../assets/art/cocoa/topper_marshmallow.webp");
+// the café scene in the card's top right corner, edges faded to transparent so it sits on the day and the midnight card (design/art/cocoa-card-art-v1)
+const COCOA_SCENE = require("../../assets/art/cocoa/card_scene.webp");
+const CocoaHead = ({ dim }: { dim?: boolean }) => (
+  <View style={{ height: 72 }}>
+    <Image source={COCOA_SCENE} resizeMode="contain" style={{ position: "absolute", top: -16, right: -16, width: 136, height: 128, opacity: dim ? 0.8 : 1 }} />
+  </View>
+);
 import { Pt } from "../ui/Fly";
 import { EventCard, EventUi } from "./EventTrack";
 
@@ -167,12 +173,12 @@ export default function PuzzleScreen({ s, now, onPlay, onBuyBooster, onClaimTrac
         ) : null}
         {/* 1.7 winter mini-game: from the advent invitation (20 Dec) to the end of winter */}
         {onCocoa ? (
-          <ModeCard icon={<Image source={COCOA_ICON} style={{ width: 38, height: 38 }} resizeMode="contain" />} title={t("cs.title")} sub={t("cs.sub")}
+          <ModeCard icon={<CocoaHead />} title={t("cs.title")} sub={t("cs.sub")}
             extra={s.cocoa.level ? <Txt v="tiny" color={K.fg("#8A5A2B")}>{t("cs.level", { n: s.cocoa.level + 1 })}</Txt> : null}
             bg={K.bg("#FFF1DA")} border={K.bd("#E2B878")} button={{ title: t("pz.play"), color: "honey", onPress: onCocoa, label: t("cs.title") }} />
         ) : winter ? (
           /* not open yet (before 20 Dec, or 1.7.0 where it is off): a locked card with the opening date, so players know it is coming */
-          <ModeCard icon={<Image source={COCOA_ICON} style={{ width: 38, height: 38, opacity: 0.6 }} resizeMode="contain" />} title={t("cs.title")} sub={t("cs.sub")}
+          <ModeCard icon={<CocoaHead dim />} title={t("cs.title")} sub={t("cs.sub")}
             bg={K.bg("#FFF1DA")} border={K.bd("#EAD3B0")}
             button={{ title: decemberDate(d) && decemberDate(d) < COCOA_FROM ? t("cs.from", { n: COCOA_FROM }) : t("cs.soon"), color: "grey", disabled: true, onPress: () => {}, label: t("cs.title") }} />
         ) : null}
@@ -243,7 +249,7 @@ function ModeCard({ icon, title, sub, extra, bg, border, dark, button }: {
   button: { title: string; color: "purple" | "grey" | "honey" | "green"; disabled?: boolean; onPress: () => void; label: string };
 }) {
   return (
-    <Card style={{ flex: 1, backgroundColor: bg, borderWidth: 2, borderColor: border }}>
+    <Card style={{ flex: 1, backgroundColor: bg, borderWidth: 2, borderColor: border, overflow: "hidden" }}>
       {icon}
       <Txt v="h3" color={dark ? "#fff" : undefined} style={{ marginTop: 6 }} numberOfLines={1}>{title}</Txt>
       <Txt v="tiny" color={dark ? K.fg("#BFF5E6") : C.dim} numberOfLines={2} style={{ minHeight: 28 }}>{sub}</Txt>

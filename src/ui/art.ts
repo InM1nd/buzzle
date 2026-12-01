@@ -62,6 +62,7 @@ export const ART = {
   adventOpen: require("../../assets/art/winter/advent_open.webp"),
   flake: require("../../assets/art/winter/flake.webp"),
   winterFragment: require("../../assets/art/winter/fragment.webp"),
+  nyBanner: require("../../assets/art/winter/ny_banner.webp"), // design/art/new-year-track-banner-v2
   /** #76 (scripts/winter_puzzle_marks.py): the snowflake mark on a daily / weekend cell, the ice over a frozen cell */
   mark: require("../../assets/art/winter/mark.webp"),
   ice: require("../../assets/art/winter/ice.webp"),

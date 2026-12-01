@@ -6,6 +6,7 @@ import {
   adventOpenWay, adventVisible, GameState, nyView, rewardReady, today, winterBeeHome, winterView,
 } from "../logic/game";
 import { BeeSprite } from "../ui/BeeSprite";
+import { BannerArt } from "./EventTrack";
 import { BOOSTERS, BoosterId, BOX_INFO } from "../logic/loot";
 import { FLOWER_BY_ID } from "../logic/garden";
 import type { Reward } from "../logic/tasks";
@@ -688,17 +689,18 @@ export function NyCard({ s, now, onClaim }: { s: GameState; now: number; onClaim
   const prevAt = v.w.nyClaimed > 0 ? NY_TRACK[v.w.nyClaimed - 1].at : 0;
   const progress = next ? Math.min(1, (v.points - prevAt) / (next.at - prevAt)) : 1;
   return (
-    <Card active={v.claimable > 0} style={{ gap: 8, borderWidth: 2, borderColor: "#BFE0F7" }}>
+    // a night card over Codex's banner (Ginger by the fir tree, right-aligned), like the Pumpkin Night card: light text on the calm left; Ginger is in the art, so no sprite
+    <View style={[styles.nyCard, shadow, v.claimable > 0 && { borderColor: "#8BE7A0" }]}>
+      <BannerArt style={styles.nyBanner} source={ART.nyBanner} fx={1} fy={0.6} />
       <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
-        <BeeSprite id="gingerbee" size={56} flap={false} />
         <View style={{ flex: 1, minWidth: 0 }}>
-          <Txt v="h2" numberOfLines={1}>{t("ny.title")}</Txt>
-          <Txt v="tiny" color={C.dim} numberOfLines={2}>{v.running ? t("ny.sub") : t("ny.ended")}</Txt>
+          <Txt v="h2" color="#fff" numberOfLines={1}>{t("ny.title")}</Txt>
+          <Txt v="tiny" color="#CFE3FF" numberOfLines={2}>{v.running ? t("ny.sub") : t("ny.ended")}</Txt>
         </View>
-        <View style={styles.flakes}><Image source={ART.flake} style={{ width: 24, height: 20 }} resizeMode="contain" /><Txt v="h3">{v.points}</Txt></View>
+        <View style={styles.nyFlakes}><Image source={ART.flake} style={{ width: 24, height: 20 }} resizeMode="contain" /><Txt v="h3" color="#fff">{v.points}</Txt></View>
       </View>
-      <Bar progress={progress} height={9} color="#7DB9E8" />
-      <Txt v="tiny" color={v.claimable ? C.greenDark : C.dim}>{v.claimable ? t("ny.ready") : next ? t("ny.next", { n: next.at - v.points }) : t("ny.done")}</Txt>
+      <Bar progress={progress} height={9} color="#7DB9E8" track="rgba(255,255,255,0.18)" />
+      <Txt v="tiny" color={v.claimable ? "#8BE7A0" : "#FFE2A3"}>{v.claimable ? t("ny.ready") : next ? t("ny.next", { n: next.at - v.points }) : t("ny.done")}</Txt>
       <GameButton small title={v.claimable ? t("ny.claimN", { n: v.claimable }) : t("ny.open")} color={v.claimable ? "green" : "white"}
         onPress={() => (v.claimable ? onClaim() : setOpen(true))} label={t("ny.title")} />
       <Overlay visible={open} onClose={() => setOpen(false)}>
@@ -718,7 +720,7 @@ export function NyCard({ s, now, onClaim }: { s: GameState; now: number; onClaim
           })}
         </View>
       </Overlay>
-    </Card>
+    </View>
   );
 }
 
@@ -765,6 +767,9 @@ const styles = themed(() => StyleSheet.create({
   garland: { flexDirection: "row", justifyContent: "space-between", paddingHorizontal: 2, marginVertical: 4 },
   cardArt: { width: 52, height: 58 },
   winterRow: { flexDirection: "row", alignItems: "center", gap: 10, marginVertical: 8, padding: 8, borderRadius: 14, backgroundColor: K.bg("#EEF6FC") },
+  nyCard: { gap: 8, backgroundColor: "#16234A", borderRadius: 24, padding: 16, borderWidth: 2, borderColor: "#2C3D78", overflow: "hidden" },
+  nyBanner: { position: "absolute", left: 0, top: 0, right: 0, bottom: 0, opacity: 0.7 },
+  nyFlakes: { flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 8, paddingVertical: 4, borderRadius: 12, backgroundColor: "rgba(22,35,74,0.75)" },
   flakes: { flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 8, paddingVertical: 4, borderRadius: 12, backgroundColor: K.bg("#fff") },
   grid: { flexDirection: "row", flexWrap: "wrap", justifyContent: "center", gap: 6, marginTop: 4 },
   win: { width: 64, height: 70, alignItems: "center", justifyContent: "center" },

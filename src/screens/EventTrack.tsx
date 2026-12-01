@@ -343,15 +343,16 @@ export function JackCarved({ id, onClose }: { id: string | null; onClose: () => 
  *  and shifted so the moon and the big pumpkins on the right (focus) stay in view. Explicit pixel sizes: Android stretched
  *  the art when it was laid out by insets alone. */
 const BANNER = { w: 1000, h: 400, fx: 0.8, fy: 0.62 };
-export function BannerArt({ style }: { style: object }) {
+/** `source` / `fx` / `fy`: another 1000×400 banner and its focus point (fractions of the art), e.g. the New Year track */
+export function BannerArt({ style, source = ART.eventHeader, fx = BANNER.fx, fy = BANNER.fy }: { style: object; source?: number; fx?: number; fy?: number }) {
   const [box, setBox] = useState({ w: 0, h: 0 });
   const k = box.w ? Math.max(box.w / BANNER.w, box.h / BANNER.h) : 0;
   const w = BANNER.w * k, h = BANNER.h * k;
   const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
-  const left = clamp(box.w * 0.62 - w * BANNER.fx, box.w - w, 0), top = clamp(box.h * 0.6 - h * BANNER.fy, box.h - h, 0);
+  const left = clamp(box.w * 0.62 - w * fx, box.w - w, 0), top = clamp(box.h * 0.6 - h * fy, box.h - h, 0);
   return (
     <View pointerEvents="none" style={[style, { overflow: "hidden" }]} onLayout={(e) => { const { width, height } = e.nativeEvent.layout; if (width !== box.w || height !== box.h) setBox({ w: width, h: height }); }}>
-      {k ? <Image source={ART.eventHeader} resizeMode="stretch" style={{ position: "absolute", left, top, width: w, height: h }} /> : null}
+      {k ? <Image source={source} resizeMode="stretch" style={{ position: "absolute", left, top, width: w, height: h }} /> : null}
     </View>
   );
 }

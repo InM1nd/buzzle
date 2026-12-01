@@ -25,12 +25,12 @@ import { hLight, hSuccess } from "../ui/haptics";
 const BULBS = ["#E8463C", "#F5B82E", "#3FA65B", "#3D8BE0"];
 
 /** the garland: one bulb per window, lit when opened */
-function Garland({ opened, size = 9 }: { opened: number[]; size?: number }) {
+function Garland({ opened, size = 9, off = K.bg("#E6DCC8") }: { opened: number[]; size?: number; off?: string }) {
   return (
     <View style={styles.garland} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
       {Array.from({ length: ADVENT_DAYS }, (_, i) => {
         const on = opened.includes(i + 1);
-        return <View key={i} style={{ width: size, height: size, borderRadius: size / 2, marginTop: i % 2 ? 4 : 0, backgroundColor: on ? BULBS[i % 4] : K.bg("#E6DCC8"), opacity: on ? 1 : 0.8 }} />;
+        return <View key={i} style={{ width: size, height: size, borderRadius: size / 2, marginTop: i % 2 ? 4 : 0, backgroundColor: on ? BULBS[i % 4] : off, opacity: on ? 1 : 0.8 }} />;
       })}
     </View>
   );
@@ -93,20 +93,22 @@ export function AdventCard({ s, now, onOpen }: { s: GameState; now: number; onOp
     : missed ? t("adv.catchUpLeft", { n: missed }) : dec < ADVENT_DAYS ? t("adv.doneToday", { n: dec + 1 }) : t("adv.sub");
   const due = adventWindow(w, dec, day) === "today";
   return (
-    <Card active={due} style={{ gap: 8 }}>
+    // a night card over Codex's banner (snowy honeycomb alcoves with lanterns, right-aligned), like the New Year track card
+    <View style={[styles.nyCard, shadow, due && { borderColor: "#8BE7A0" }]}>
+      <BannerArt style={styles.nyBanner} source={ART.adventBanner} fx={1} fy={0.6} />
       <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
         {due ? <Bobbing amp={3}><Image source={ART.adventClosed} style={styles.cardArt} resizeMode="contain" /></Bobbing>
           : <Image source={ART.adventOpen} style={styles.cardArt} resizeMode="contain" />}
         <View style={{ flex: 1, minWidth: 0 }}>
-          <Txt v="h2" numberOfLines={1}>{t("adv.title")}</Txt>
-          <Txt v="tiny" color={C.dim} numberOfLines={2}>{line}</Txt>
+          <Txt v="h2" color="#fff" numberOfLines={1}>{t("adv.title")}</Txt>
+          <Txt v="tiny" color="#CFE3FF" numberOfLines={2}>{line}</Txt>
         </View>
-        <Txt v="h3" color={C.honeyDark}>{t("adv.count", { n: w.advent.length })}</Txt>
+        <Txt v="h3" color="#FFC56B">{t("adv.count", { n: w.advent.length })}</Txt>
       </View>
-      <Garland opened={w.advent} />
+      <Garland opened={w.advent} off="rgba(255,255,255,0.25)" />
       <GameButton small title={due ? t("adv.openToday", { n: dec }) : t("adv.show")} color={due ? "green" : "white"} onPress={onOpen}
         label={t("adv.label", { n: w.advent.length })} />
-    </Card>
+    </View>
   );
 }
 

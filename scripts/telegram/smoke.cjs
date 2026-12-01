@@ -6,6 +6,10 @@
 const puppeteer = require("puppeteer-core");
 const fs = require("fs");
 const URL = process.argv[2] || "http://127.0.0.1:8098/buzzle/";
+const VERSION = require("../../app.json").expo.version;
+// Keep the general navigation and migration checks away from seasonal auto-open dialogs.
+const NOW = new Date(2026, 10, 12, 12).getTime();
+const DAY = Math.floor((NOW - new Date(NOW).getTimezoneOffset() * 6e4) / 864e5);
 const OUT = __dirname + "/../../screens/telegram";
 fs.mkdirSync(OUT, { recursive: true });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -14,7 +18,7 @@ const check = (ok, msg) => { console.log((ok ? "ok   " : "FAIL ") + msg); if (!o
 
 const MOCK = require("./tg-mock.cjs");
 
-async function open(browser, { telegram, seed, clearLocal = true }) {
+async function open(browser, { telegram, seed, clearLocal = true, clearCloud = false }) {
   const page = await browser.newPage();
   await page.setViewport({ width: 390, height: 844, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
   await page.setRequestInterception(true);
@@ -23,12 +27,19 @@ async function open(browser, { telegram, seed, clearLocal = true }) {
     r.continue();
   });
   page.on("pageerror", (e) => { console.log("PAGEERROR", e.message); failed++; });
-  await page.evaluateOnNewDocument((clearLocal, seed) => {
+  await page.evaluateOnNewDocument((clearLocal, clearCloud, seed, now) => {
+    const RealDate = Date;
+    const offset = now - RealDate.now();
+    window.Date = class extends RealDate {
+      constructor(...args) { super(...(args.length ? args : [RealDate.now() + offset])); }
+      static now() { return RealDate.now() + offset; }
+    };
     if (sessionStorage.getItem("__init")) return;
     sessionStorage.setItem("__init", "1");
     if (clearLocal) Object.keys(localStorage).filter((k) => k.startsWith("bzz:")).forEach((k) => localStorage.removeItem(k));
+    if (clearCloud) Object.keys(localStorage).filter((k) => k.startsWith("__cloud__:")).forEach((k) => localStorage.removeItem(k));
     if (seed) localStorage.setItem("bzz:state:v1", seed);
-  }, clearLocal, seed || null);
+  }, clearLocal, clearCloud, seed || null, NOW);
   const t0 = Date.now();
   await page.goto(URL, { waitUntil: "load" });
   await page.waitForFunction(() => !document.getElementById("bzz-boot"), { timeout: 20000 });
@@ -64,7 +75,7 @@ const shot = (page, n) => page.screenshot({ path: `${OUT}/${n}.png` }).then(() =
     check(!(await byText(page, "Привіт, я Дзизя!")), "nothing starts before the player confirms");
     await shot(page, "tg-00-language");
     await tap(page, { label: "Русский" }, 400);
-    check(!!(await byText(page, "Выберите язык")), "picker switches its own language on selection");
+    check(!!(await byText(page, "Выбери язык")), "picker switches its own language on selection");
     await tap(page, { label: "Продолжить" }, 1200);
     check(!!(await byText(page, "Привет, я Жужа!")), "tutorial in the chosen language (ru)");
     await shot(page, "tg-01-tutorial");
@@ -76,7 +87,11 @@ const shot = (page, n) => page.screenshot({ path: `${OUT}/${n}.png` }).then(() =
     await tap(page, { label: "Пчёлы" }, 900);
     check(await page.evaluate(() => window.Telegram.WebApp.BackButton.isVisible), "BackButton shown off the home screen");
     await page.evaluate(() => window.__tg.press()); await sleep(700);
-    check(!!(await byText(page, "Мёд в улье")), "BackButton returns to the hive");
+    check(await page.evaluate(() => {
+      const garden = document.querySelector('[aria-label="Сад"]');
+      const segments = garden?.closest('[role="tablist"]');
+      return !!segments && getComputedStyle(segments).opacity === "1";
+    }), "BackButton returns to the hive");
     check(!(await page.evaluate(() => window.Telegram.WebApp.BackButton.isVisible)), "BackButton hidden on the home screen");
     await tap(page, { label: "Настройки" }, 700);
     check(!!(await byText(page, "В веб- и Telegram-версии напоминания появятся позже.")), "reminders marked as coming later on web");
@@ -90,7 +105,7 @@ const shot = (page, n) => page.screenshot({ path: `${OUT}/${n}.png` }).then(() =
     check(lang === "ru", "language saved");
     await shot(page, "tg-03-settings");
     await page.evaluate(() => window.__tg.press()); await sleep(600);
-    await tap(page, { label: "Головоломка" }, 700);
+    await tap(page, { label: "Играть" }, 700);
     await tap(page, { label: "Играть ежедневную головоломку" }, 2200);
     const board = await page.evaluate(() => { const el = document.querySelector('[aria-label="Игровое поле"]'); const r = el.getBoundingClientRect(); return { l: r.left, t: r.top, w: r.width, ta: getComputedStyle(el).touchAction }; });
     check(board.ta === "none", "puzzle board has touch-action: none");
@@ -120,13 +135,11 @@ const shot = (page, n) => page.screenshot({ path: `${OUT}/${n}.png` }).then(() =
     await page.close();
 
     // 3) existing browser save + empty cloud -> migrated into the cloud; screenshot of a played hive
-    await (async () => {
-      const p0 = await browser.newPage(); await p0.goto(URL); await p0.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith("__cloud__:")).forEach((k) => localStorage.removeItem(k))); await p0.close();
-    })();
     const seeds = fs.existsSync("/tmp/bzz-seeds.json") ? JSON.parse(fs.readFileSync("/tmp/bzz-seeds.json", "utf8")) : null;
     if (seeds) {
-      const mid = { ...seeds.mid, hive: { ...seeds.mid.hive, lastTick: Date.now() - 3 * 3600e3 }, garden: { ...seeds.mid.garden, lastTick: Date.now() - 3 * 3600e3 }, clock: { ...seeds.mid.clock, maxSeen: Date.now() - 3 * 3600e3 } };
-      ({ page, ms } = await open(browser, { telegram: true, seed: JSON.stringify(mid) }));
+      const lastTick = NOW - 3 * 3600e3;
+      const mid = { ...seeds.mid, hive: { ...seeds.mid.hive, lastTick }, garden: { ...seeds.mid.garden, lastTick }, clock: { ...seeds.mid.clock, maxSeen: lastTick } };
+      ({ page, ms } = await open(browser, { telegram: true, seed: JSON.stringify(mid), clearCloud: true }));
       console.log(`     boot (mock Telegram, played save): ${ms} ms`);
       await sleep(1500);
       const hasLogin = await byLabel(page, "Забрать награду"); if (hasLogin) await tap(page, { label: "Забрать награду" }, 2200);
@@ -136,11 +149,11 @@ const shot = (page, n) => page.screenshot({ path: `${OUT}/${n}.png` }).then(() =
       await shot(page, "tg-06-garden");
       const meta = await page.evaluate(() => localStorage.getItem("__cloud__:bzz_meta"));
       check(!!meta, "existing local save migrated to CloudStorage");
-      // v1.3: surprise tab, invite via openTelegramLink, wooden comb opening
-      await tap(page, { label: "Соты" }, 400);
+      // Surprises has its own tab. The invite button is in Settings.
       await tap(page, { label: "Сюрпризы" }, 900);
-      check(!!(await byText(page, "Соты-сюрпризы")), "surprise tab renders");
+      check(!!(await byText(page, "Сундуки")), "surprise tab renders");
       await shot(page, "loot-01-tab");
+      await tap(page, { label: "Настройки" }, 700);
       await page.evaluate(() => document.querySelector('[aria-label="Пригласить друга"]').scrollIntoView({ block: "center" }));
       await sleep(400);
       await tap(page, { label: "Пригласить друга" }, 600);
@@ -148,8 +161,7 @@ const shot = (page, n) => page.screenshot({ path: `${OUT}/${n}.png` }).then(() =
       check(link.startsWith("openTelegramLink:https://t.me/share/url?url=") && decodeURIComponent(link).includes("https://t.me/Buzzle_game_bot/Buzzle"), "invite uses openTelegramLink → t.me/share/url with the bot link");
 
       // v1.2.1: rename a bee
-      await tap(page, { label: "Улей" }, 600);
-      await tap(page, { label: "Соты" }, 500);
+      await page.evaluate(() => window.__tg.press()); await sleep(600);
       await tap(page, { label: "Пчёлы" }, 900);
       await tap(page, { label: "Пушинка" }, 900);
       await tap(page, { label: "Переименовать пчелу" }, 600);
@@ -174,26 +186,24 @@ const shot = (page, n) => page.screenshot({ path: `${OUT}/${n}.png` }).then(() =
       await page.close();
     }
 
-    // 3b) v1.4 migration: a 1.3 save (v4) -> picker pre-selects Russian, then "What's new" once
+    // 3b) A 1.3 save (v4) -> picker pre-selects Russian, then "What's new" once for the current release.
     {
-      const now = Date.now();
-      const v4 = { version: 4, honey: 777, jelly: 2, settings: { tutorialDone: true, haptics: true, notifications: false }, login: { lastDay: Math.floor((now - new Date().getTimezoneOffset() * 6e4) / 864e5), index: 1, streak: 1 }, daily: { results: { 20500: { stars: 1, score: 1100 } } }, clock: { maxSeen: now, maxDay: 0 } };
-      const p0 = await browser.newPage(); await p0.goto(URL); await p0.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith("__cloud__:")).forEach((k) => localStorage.removeItem(k))); await p0.close();
-      ({ page } = await open(browser, { telegram: true, seed: JSON.stringify(v4) }));
+      const v4 = { version: 4, honey: 777, jelly: 2, settings: { tutorialDone: true, haptics: true, notifications: false }, login: { lastDay: DAY, index: 1, streak: 1 }, daily: { results: { 20500: { stars: 1, score: 1100 } } }, clock: { maxSeen: NOW, maxDay: 0 } };
+      ({ page } = await open(browser, { telegram: true, seed: JSON.stringify(v4), clearCloud: true }));
       check(await page.evaluate(() => document.querySelector('[aria-label="Русский"]')?.getAttribute("aria-checked") === "true"), "existing player: picker pre-selects their Russian");
       await tap(page, { label: "Продолжить" }, 1200);
-      check(!!(await byText(page, "Что нового в 1.4.0")), "existing player: «What's new» once after the update");
+      check(!!(await byText(page, `Что нового в ${VERSION}`)), "existing player: «What's new» once after the update");
       await shot(page, "tg-07-whats-new");
       await tap(page, { text: "Отлично!" }, 900);
       const st = await page.evaluate(() => JSON.parse(localStorage.getItem("bzz:state:v1")));
-      check(st.settings.langPicked && st.settings.lang === "ru" && st.settings.lastVersion === "1.4.0", "picker and What's new remembered");
+      check(st.settings.langPicked && st.settings.lang === "ru" && st.settings.lastVersion === VERSION, "picker and What's new remembered");
       check(st.early && st.early.early === true && st.early.version === "≤1.3" && /^\d{4}-\d\d-\d\d$/.test(st.early.firstSeen), `early-player flag set (${st.early && st.early.firstSeen})`);
       await sleep(5000);
       const cloudEarly = await page.evaluate(() => { const m = JSON.parse(localStorage.getItem("__cloud__:bzz_meta")); let j = ""; for (let i = 0; i < m.n; i++) j += localStorage.getItem(`__cloud__:bzz_${m.slot}_${i}`); return JSON.parse(j).early; });
       check(cloudEarly && cloudEarly.version === "≤1.3", "early-player flag synced to CloudStorage");
       await page.close();
       ({ page } = await open(browser, { telegram: true, clearLocal: false }));
-      check(!(await byText(page, "Что нового в 1.4.0")) && !(await byText(page, "Выберите язык")), "neither picker nor What's new comes back");
+      check(!(await byText(page, `Что нового в ${VERSION}`)) && !(await byText(page, "Выбери язык")), "neither picker nor What's new comes back");
       await page.close();
     }
 

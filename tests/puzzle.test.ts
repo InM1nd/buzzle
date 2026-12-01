@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { neighbors, isAdjacent, hitTest, cellCenter, COLS, ROWS, HIVE_SLOTS } from "../src/logic/hex";
 import {
-  applyPath, Board, canExtend, Cell, chainScore, createBoard, DEFAULT_RULES, findBestPath, hasMoves, isValidPath, stepPath,
+  applyPath, Board, canExtend, Cell, chainScore, createBoard, DEFAULT_RULES, findBestPath, hasMoves, ICE_BONUS, isValidPath, stepPath,
 } from "../src/logic/board";
 
 /** Build a board from a colour grid given row by row (top→bottom), '*' = wild, 'B<n>' bomb. */
@@ -149,4 +149,41 @@ test("hive layout has 19 unique slots, centre first", () => {
   assert.equal(HIVE_SLOTS.length, 19);
   assert.deepEqual(HIVE_SLOTS[0], { q: 0, r: 0 });
   assert.equal(new Set(HIVE_SLOTS.map((s) => `${s.q},${s.r}`)).size, 19);
+});
+
+test("#76 winter: ice can't be chained, a cleared neighbour or a blast thaws it for points; marks are counted, not jokers", () => {
+  const g = filler();
+  g[7][0] = "1"; g[6][0] = "1"; g[5][0] = "1"; g[4][0] = "1";
+  const b = boardFrom(g, 7);
+  b.cells[0][4] = { ...b.cells[0][4], ice: true }; // (0,4) frozen, same colour as the chain under it
+  b.cells[0][6] = { ...b.cells[0][6], mark: true };
+  assert.ok(!canExtend(b, [{ c: 0, r: 5 }], { c: 0, r: 4 }), "ice is not chainable");
+  assert.ok(!canExtend(b, [], { c: 0, r: 4 }), "nor a start");
+  const plain = applyPath(boardFrom(g, 7), [{ c: 0, r: 7 }, { c: 0, r: 6 }, { c: 0, r: 5 }]);
+  const res = applyPath(b, [{ c: 0, r: 7 }, { c: 0, r: 6 }, { c: 0, r: 5 }]);
+  assert.equal(res.marks, 1);
+  assert.deepEqual(res.thawed, [{ c: 0, r: 4 }]);
+  assert.equal(res.score, plain.score + ICE_BONUS);
+  // the thawed cell fell down with the column and is a normal cell again
+  assert.ok(res.board.cells[0].every((cell) => !cell.ice));
+  // a blast thaws instead of clearing
+  const g2 = filler();
+  g2[7][2] = "B1"; g2[6][2] = "1"; g2[5][2] = "1";
+  const b2 = boardFrom(g2, 3);
+  b2.cells[3][7] = { ...b2.cells[3][7], ice: true };
+  const r2 = applyPath(b2, [{ c: 2, r: 7 }, { c: 2, r: 6 }, { c: 2, r: 5 }]);
+  assert.ok(!r2.removed.some((x) => x.pos.c === 3 && x.pos.r === 7));
+  assert.ok(r2.thawed.some((p) => p.c === 3 && p.r === 7));
+});
+
+test("#76 winter: without marks / ice the deal is the same as before, with them it stays deterministic and playable", () => {
+  for (const seed of [1, 99, 20261212]) {
+    assert.deepEqual(createBoard(seed, { ...DEFAULT_RULES, markChance: 0, iceChance: 0 }), createBoard(seed));
+    const w = { ...DEFAULT_RULES, markChance: 0.06, iceChance: 0.04 };
+    const a = createBoard(seed, w), b = createBoard(seed, w);
+    assert.deepEqual(a, b);
+    assert.ok(hasMoves(a));
+    const best = findBestPath(a, 6);
+    assert.ok(best.every((p) => !a.cells[p.c][p.r].ice), "the hint never uses ice");
+  }
 });

@@ -6,19 +6,22 @@ import React, { useEffect, useRef, useState } from "react";
 import { Image, Linking, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from "react-native";
 import { addBackListener } from "../platform/back";
 import { useInsets } from "../platform/insets";
-import { Lang, numFmt, t } from "../i18n";
+import { Lang, numFmt, t, tx } from "../i18n";
 import { GameState, Settings, TILE_STYLES, UI_STYLES } from "../logic/game";
 import { changelogText } from "../logic/update";
 import { CAN_PICK_FILE, exportSaveCode, inviteFriend, pickSaveFile } from "../platform/share";
 import { inTelegram, NOTIFICATIONS_SUPPORTED } from "../platform/telegram";
 import { downloadApk, installApk, openInstallPermission } from "../platform/updater";
 import { ART, seasonalTiles, TILE_SETS } from "../ui/art";
+import { winterId } from "../logic/winter";
 import { activeEvent, DEV_EVENT_MODES } from "../logic/event";
+import { DEV_DATES } from "../logic/devClock";
 import { today } from "../logic/game";
 import { Mascot } from "../ui/BeeSprite";
 import { Bar, CloseBtn, GameButton, Glow, Overlay, Press, Txt } from "../ui/components";
 import { activeCard, C, F, isNight, K, themed } from "../ui/theme";
 import { Toggle } from "../ui/Toggle";
+import { analyticsConfigured } from "../platform/analytics";
 import { Updater } from "../ui/useUpdater";
 import { APP_VERSION, APP_VERSION_CODE, GITHUB_URL, PRIVACY_URL } from "../version";
 import { LANG_NAME } from "./LanguagePicker";
@@ -97,6 +100,7 @@ function Main(p: SettingsProps & { go: (pg: Page) => void }) {
   const tg = inTelegram();
   const on = st.notifications;
   const halloween = !!activeEvent(today(p.s, Date.now()));
+  const winter = !halloween && !!winterId(today(p.s, Date.now()));
   return (
     <View style={{ gap: 12, paddingBottom: 4 }}>
       {/* game */}
@@ -127,7 +131,7 @@ function Main(p: SettingsProps & { go: (pg: Page) => void }) {
             <Txt v="small" color={C.dim} numberOfLines={1}>{t(`st.tiles.${st.tiles}`)}</Txt>
           </View>
           <View style={{ flexDirection: "row", gap: 2 }}>
-            {[0, 1, 3].map((c) => <Image key={c} source={TILE_SETS[seasonalTiles(st.tiles, halloween)].cells[c]} style={{ width: 28, height: 24 }} />)}
+            {[0, 1, 3].map((c) => <Image key={c} source={TILE_SETS[seasonalTiles(st.tiles, halloween, winter)].cells[c]} style={{ width: 28, height: 24 }} />)}
           </View>
           <Txt v="h2" color={C.faint}>›</Txt>
         </Press>
@@ -140,6 +144,16 @@ function Main(p: SettingsProps & { go: (pg: Page) => void }) {
                 <Press key={k} onPress={() => p.onSet("devEvent", k)} scaleTo={0.96} style={[styles.segBtn, st.devEvent === k && styles.segOn]}
                   accessibilityRole="radio" accessibilityState={{ checked: st.devEvent === k }} aria-checked={st.devEvent === k} accessibilityLabel={t(`st.devEvent.${k}`)}>
                   <Txt v="small" style={F.black} color={st.devEvent === k ? (isNight() ? C.onBtn : "#fff") : C.brown} numberOfLines={1}>{t(`st.devEvent.${k}`)}</Txt>
+                </Press>
+              ))}
+            </View>
+            <Txt v="h3" style={{ marginTop: 14, marginBottom: 2 }}>{t("st.devDate")}</Txt>
+            <Txt v="tiny" color={C.dim} style={{ marginBottom: 8 }}>{t("st.devDateSub")}</Txt>
+            <View style={[styles.seg, { flexWrap: "wrap" }]} accessibilityRole="radiogroup" accessibilityLabel={t("st.devDate")}>
+              {DEV_DATES.map((k) => (
+                <Press key={k} onPress={() => p.onSet("devDate", k)} scaleTo={0.96} style={[styles.segBtn, { minWidth: "30%" }, st.devDate === k && styles.segOn]}
+                  accessibilityRole="radio" accessibilityState={{ checked: st.devDate === k }} aria-checked={st.devDate === k} accessibilityLabel={tx(`st.devDate.${k}`)}>
+                  <Txt v="small" style={F.black} color={st.devDate === k ? (isNight() ? C.onBtn : "#fff") : C.brown} numberOfLines={1}>{tx(`st.devDate.${k}`)}</Txt>
                 </Press>
               ))}
             </View>
@@ -210,6 +224,13 @@ function Main(p: SettingsProps & { go: (pg: Page) => void }) {
           <Txt v="h2" color={C.faint}>›</Txt>
         </Press>
       </Group>
+
+      {/* anonymous statistics (opt-out) */}
+      {analyticsConfigured() ? (
+        <Group title={t("st.gStats")}>
+          <Row title={t("st.stats")} sub={t("st.statsSub")} last><Toggle value={st.analytics} onChange={(v) => p.onSet("analytics", v)} label={t("st.stats")} /></Row>
+        </Group>
+      ) : null}
 
       {/* progress */}
       <Group title={t("st.gSave")}>
@@ -331,8 +352,9 @@ function TilesPage(p: SettingsProps) {
   const cur = p.s.settings.tiles;
   const [draft, setDraft] = useState(cur);
   const halloween = !!activeEvent(today(p.s, Date.now()));
-  const set = TILE_SETS[seasonalTiles(draft, halloween)];
-  const big = [...set.cells, set.wild, set.bomb, ...(halloween ? [set.pumpkin] : [])];
+  const winter = !halloween && !!winterId(today(p.s, Date.now()));
+  const set = TILE_SETS[seasonalTiles(draft, halloween, winter)];
+  const big = [...set.cells, set.wild, set.bomb, ...(halloween || winter ? [set.pumpkin] : [])];
   return (
     <View style={{ gap: 12 }}>
       <View style={styles.preview}>
@@ -340,7 +362,7 @@ function TilesPage(p: SettingsProps) {
         <View style={[styles.previewRow, { marginTop: -10 }]}>{big.slice(4).map((src, i) => <Image key={i} source={src} style={styles.bigTile} />)}</View>
         <Txt v="h3" center style={{ marginTop: 8 }}>{t(`st.tiles.${draft}`)}</Txt>
       </View>
-      <Txt v="tiny" color={C.dim}>{t("st.tilesSub")}{halloween ? ` ${t("st.tilesEvent")}` : ""}</Txt>
+      <Txt v="tiny" color={C.dim}>{t("st.tilesSub")}{halloween ? ` ${t("st.tilesEvent")}` : winter ? ` ${t("st.tilesWinter")}` : ""}</Txt>
       <Group>
         <View accessibilityRole="radiogroup" accessibilityLabel={t("st.tiles")}>
           {TILE_STYLES.map((k, i, all) => {
@@ -349,7 +371,7 @@ function TilesPage(p: SettingsProps) {
               <Press key={k} onPress={() => setDraft(k)} scaleTo={0.98} style={[styles.tileItem, i === all.length - 1 && { borderBottomWidth: 0 }]}
                 accessibilityRole="radio" accessibilityState={{ checked: on }} aria-checked={on} accessibilityLabel={t(`st.tiles.${k}`)}>
                 <View style={{ flexDirection: "row", gap: 1 }}>
-                  {[0, 1, 2, 3, 4].map((c) => <Image key={c} source={TILE_SETS[seasonalTiles(k, halloween)].cells[c]} style={{ width: 24, height: 21 }} />)}
+                  {[0, 1, 2, 3, 4].map((c) => <Image key={c} source={TILE_SETS[seasonalTiles(k, halloween, winter)].cells[c]} style={{ width: 24, height: 21 }} />)}
                 </View>
                 <View style={{ flex: 1, minWidth: 0 }}>
                   <Txt v="small" style={F.black} numberOfLines={1}>{t(`st.tiles.${k}`)}</Txt>

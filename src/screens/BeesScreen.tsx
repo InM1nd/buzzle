@@ -73,7 +73,7 @@ export default function BeesScreen({ s, onSkin, onAssemble, onUnlock, onLevelUp,
                 ) : b.track ? (
                   <View style={styles.costMini}><Image source={ART.flake} style={{ width: 16, height: 14 }} resizeMode="contain" /><Txt v="tiny" color={K.fg("#2E6FA8")}>{t("bees.trackShort")}</Txt></View>
                 ) : b.fragments ? (
-                  <View style={styles.costMini}><Image source={b.id === WINTER_BEE ? ART.winterFragment : ART.fragment} style={{ width: 14, height: 14 }} /><Txt v="tiny" color={K.fg("#5B5FC7")}>{Math.min(fragmentsFor(s, b.id), b.fragments)}/{b.fragments}</Txt></View>
+                  <View style={styles.costMini}><Image source={b.id === WINTER_BEE ? ART.winterFragment : ART.fragment} style={{ width: 14, height: 14 }} /><Txt v="tiny" color={K.fg(b.id === WINTER_BEE ? "#2E6FA8" : "#5B5FC7")}>{Math.min(fragmentsFor(s, b.id), b.fragments)}/{b.fragments}</Txt></View>
                 ) : (
                   <View style={[styles.costMini, can && { backgroundColor: C.jelly }]}><Image source={ART.jelly} style={{ width: 14, height: 14 }} /><Txt v="tiny" color={can ? "#fff" : "#8C6FBF"}>{b.cost}</Txt></View>
                 )}

@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """#76 winter puzzle overlays:
 - mark.webp: honey-crystal snowflake medallion built from the approved winter snowflake tile (balanced_cell_snowflake.webp)
-  with a crisp frosty rim and soft drop shadow so it matches the tiles' faceted style and pops on all 5 colours.
+  with a soft drop shadow (no white outline) so it matches the tiles' faceted style and pops on all 5 colours.
 - ice.webp: translucent pale blue hexagon with a frosty rim and glints (240x208, drawn at 4x)."""
 import math
 from PIL import Image, ImageDraw, ImageEnhance, ImageFilter
@@ -34,10 +34,6 @@ alpha = mini.split()[3]
 sh = Image.new("RGBA", (S, S), (0, 0, 0, 0))
 sh.paste(Image.new("RGBA", (inner_w, inner_h), (26, 14, 6, 195)), (ox, oy + 7), alpha)
 m.alpha_composite(sh.filter(ImageFilter.GaussianBlur(8)))
-# crisp bright frosty-cream outer rim so the golden bevel pops even on yellow cells
-rim = Image.new("RGBA", (S, S), (0, 0, 0, 0))
-rim.paste(Image.new("RGBA", (inner_w, inner_h), (255, 253, 248, 248)), (ox, oy), alpha.filter(ImageFilter.MaxFilter(9)))
-m.alpha_composite(rim)
 m.alpha_composite(mini, (ox, oy))
 m.resize((128, 128), Image.LANCZOS).save(OUT + "mark.webp", "WEBP", quality=94, method=6)
 

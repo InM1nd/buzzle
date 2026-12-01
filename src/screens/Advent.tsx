@@ -213,7 +213,7 @@ function DayTile({ n, st, cell, wide, onPress, hl }: { n: number; st: AdventStat
 
 /**
  * The window opening, one clock (ms) and every layer a pure function of it, sampled for the native driver:
- * 1. The door cracks open (warm light leaks out), then swings around its brass hinge pin.
+ * 1. The door peeks (warm light leaks out), then swings wide around its brass hinge pin (pure matrix pivot, no slab artifacts).
  * 2. Once open, the gift box (composed from gift_base + gift_lid from frame 0, so there is zero angle/position jump) emerges
  *    from the glowing hollow to center stage while the doorway softly recedes into the background.
  * 3. The gift wiggles, its lid rattles and squashes down, then pops cleanly upward as rays, sparkles and the reward rise out
@@ -229,6 +229,21 @@ function track(clock: Animated.Value, f: (t: number) => number, unit = "") {
   const inputRange: number[] = [], out: number[] = [];
   for (let t = 0; t <= T_END; t += T_STEP) { inputRange.push(t); out.push(Math.round(f(t) * 1000) / 1000); }
   return clock.interpolate({ inputRange, outputRange: unit ? out.map((v) => `${v}${unit}`) : out, extrapolate: "clamp" });
+}
+
+/** the hollow behind the door: a flat-top hexagon from a bar and two squashed diamonds (no clip-path in RN) */
+function Recess({ w, h }: { w: number; h: number }) {
+  const side = h / Math.SQRT2, kx = (0.48 * w) / h, c = "#3E1C10";
+  const diamond = (cx: number) => (
+    <View style={{ position: "absolute", left: cx - side / 2, top: (h - side) / 2, width: side, height: side, backgroundColor: c, transform: [{ scaleX: kx }, { rotate: "45deg" }] }} />
+  );
+  return (
+    <View pointerEvents="none" style={{ width: w, height: h }}>
+      <View style={{ position: "absolute", left: w * 0.24, width: w * 0.52, top: 0, height: h, backgroundColor: c }} />
+      {diamond(w * 0.24)}
+      {diamond(w * 0.76)}
+    </View>
+  );
 }
 
 function Scene({ w, h, r, run, closed, locked, reduced, onDone }: {
@@ -266,21 +281,15 @@ function Scene({ w, h, r, run, closed, locked, reduced, onDone }: {
   }, [run, reduced, closed]); // eslint-disable-line react-hooks/exhaustive-deps
   const skip = () => { if (finished.current) return; k.stopAnimation(); k.setValue(T_END); finish(); };
 
-  const cw = closed ? 125 : Math.min(w * 0.68, 212), frameScale = cw / 460;
-  const frameH = 390 * frameScale, top = closed ? 16 : 8;
-  const dw = 290 * frameScale, dh = 264 * frameScale;
-  const hatchBox = { left: 85 * frameScale, top: 68 * frameScale, width: dw, height: dh };
+  const cw = closed ? 125 : Math.min(w * 0.68, 212), frameH = (cw * 390) / 460, chH = frameH, top = closed ? 16 : 8;
+  const dw = cw * 0.84, dh = chH * 0.87, rw = cw * 0.72, rh = chH * 0.75;
+  // pivot cleanly around the brass hinge pin (13% from the door's left edge) using pure transform matrices (reliable on Android)
+  const hingeShift = dw / 2 - dw * 0.13;
   const door = (deg?: (t: number) => number, shade?: Animated.AnimatedInterpolation<number>) => {
-    const rot = deg ? [{ perspective: 720 }, { rotateY: track(k, deg, "deg") }] : [];
-    const edge = deg ? track(k, (t) => 12 * frameScale * Math.sin(-deg(t) * Math.PI / 180)) : null;
+    const box = { position: "absolute" as const, left: (cw - dw) / 2, top: (chH - dh) / 2, width: dw, height: dh };
+    const rot = deg ? [{ translateX: -hingeShift }, { perspective: 720 }, { rotateY: track(k, deg, "deg") }, { translateX: hingeShift }] : [];
     return (
-      <Animated.View style={{ position: "absolute", ...hatchBox, transformOrigin: "3.5% 46%", transform: rot }}>
-        {edge && ["#80420E", "#B66B17"].map((tintColor, i) => (
-          <Animated.Image key={tintColor} source={ADV.hatch} resizeMode="stretch" style={{
-            position: "absolute", left: 0, top: 0, width: dw, height: dh, tintColor,
-            transform: [{ translateX: i === 0 ? edge : Animated.multiply(edge, 0.5) }],
-          }} />
-        ))}
+      <Animated.View style={[box, { transform: rot }]}>
         <Image source={ADV.hatch} style={{ width: dw, height: dh }} resizeMode="stretch" />
         {shade ? <Animated.Image source={ADV.hatch} resizeMode="stretch" style={{ position: "absolute", left: 0, top: 0, width: dw, height: dh, tintColor: "#2A120A", opacity: shade }} /> : null}
         {locked ? <Lock z={21} /> : null}
@@ -288,8 +297,9 @@ function Scene({ w, h, r, run, closed, locked, reduced, onDone }: {
     );
   };
   const chamber = (extra?: React.ReactNode, deg?: (t: number) => number, frame?: object, shade?: Animated.AnimatedInterpolation<number>) => (
-    <Animated.View pointerEvents="none" style={[{ position: "absolute", top, left: (w - cw) / 2, width: cw, height: frameH }, frame]}>
+    <Animated.View pointerEvents="none" style={[{ position: "absolute", top, left: (w - cw) / 2, width: cw, height: chH }, frame]}>
       <Image source={ADV.frame} style={{ position: "absolute", left: 0, top: 0, width: cw, height: frameH }} resizeMode="contain" />
+      <View style={{ position: "absolute", left: (cw - rw) / 2, top: (chH - rh) / 2 }}><Recess w={rw} h={rh} /></View>
       {extra}
       {door(deg, shade)}
     </Animated.View>
@@ -297,7 +307,7 @@ function Scene({ w, h, r, run, closed, locked, reduced, onDone }: {
   if (closed) return <View style={{ height: h, width: w }}>{chamber()}</View>;
 
   // gift box geometry (420px art space): gift_base + gift_lid align seamlessly at lidOffset = 53/420 of boxW (zero swap/jump)
-  const winY = top + frameH * 0.5;
+  const winY = top + chH * 0.5;
   const boxW = Math.min(w * 0.56, h * 0.56, 162);
   const baseH = (boxW * 335) / 420, lidH = (boxW * 295) / 420;
   const lidOffset = (boxW * 53) / 420;
@@ -310,10 +320,12 @@ function Scene({ w, h, r, run, closed, locked, reduced, onDone }: {
   const yFrom = stageTop + baseTopInStage + baseH * 0.22;
   const rays = Math.min(w * 1.05, 330), glow = Math.min(w * 0.92, 290);
 
-  // 1) Crack the door open, then swing to an angle where the face is still visible.
-  const doorDeg = (t: number) => -10 * eInOut(prog(t, 0, 180)) - 54 * eInOut(prog(t, 180, 640));
-  // The doorway starts to recede as the gift comes forward.
-  const recede = (t: number) => eInOut(prog(t, 660, 1160));
+  // 1) Door: brief suspense peek (0–260ms), then smooth wide swing (260–820ms) stopping at -82° (never mirror-flips)
+  const doorDeg = (t: number) => (t < 260
+    ? -14 * Math.sin(Math.PI * prog(t, 0, 260)) - 4 * prog(t, 0, 260) ** 2
+    : -4 - 78 * eOut(prog(t, 260, 820)));
+  // doorway softly recedes once the gift has emerged so the reveal stage stays clean
+  const recede = (t: number) => eInOut(prog(t, 760, 1180));
   // 2) Gift emerges only after the door is open (660–1120ms), landing smoothly on center stage
   const outX = (t: number) => prog(t, 660, 1120);
   const land = (t: number) => Math.sin(Math.PI * prog(t, 1050, 1220)) * 0.06;
@@ -353,8 +365,8 @@ function Scene({ w, h, r, run, closed, locked, reduced, onDone }: {
     <View style={{ height: h, width: w }}>
       {chamber(
         <Animated.Image source={ADV.glow} style={{
-          position: "absolute", ...hatchBox,
-          opacity: track(k, (t) => 0.1 * eOut(prog(t, 40, 180)) + 0.22 * eInOut(prog(t, 180, 640))),
+          position: "absolute", left: cw * 0.1, top: chH * 0.05, width: cw * 0.8, height: cw * 0.8,
+          opacity: track(k, (t) => (t < 260 ? 0.55 * Math.sin(Math.PI * prog(t, 0, 260)) + 0.2 * prog(t, 0, 260) : 0.2 + 0.8 * eOut(prog(t, 260, 720)))),
         }} />,
         doorDeg,
         {
@@ -364,7 +376,7 @@ function Scene({ w, h, r, run, closed, locked, reduced, onDone }: {
             { scale: track(k, (t) => 1 - 0.18 * recede(t)) },
           ],
         },
-        track(k, (t) => 0.25 * eInOut(prog(t, 180, 640))),
+        track(k, (t) => 0.38 * eOut(prog(t, 260, 820))),
       )}
       {/* turning rays & golden flash behind the open box and reward */}
       <Animated.Image source={ADV.rays} style={{
